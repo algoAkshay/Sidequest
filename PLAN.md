@@ -1,4 +1,4 @@
-# Digital Discipline: v1 build plan
+# Sidequest (formerly Digital Discipline): v1 build plan
 
 Updated 14 December 2026. Paste or attach this file in any new chat or coding agent as the project context. Items marked **(default)** are proposals that can still be changed.
 
@@ -162,3 +162,4 @@ After the step, explain the design choices.
 - 14 December 2026: step 1 complete (WXT MV3 setup, pure `core/` logic & tests, `storage/` wrapper, background alarm lifecycle, popup & options UI). Next: step 2.
 - 14 December 2026: steps 2–5 complete (Phases A–D: tracking & Dexie history, prompt/block/break rules & notifications, daily report/XP/streak/suggestions/delete-all-data, Section 10 tests, dev timer switch, icon, PRIVACY.md & store listing). Ready for manual testing & store submission.
 - 14 December 2026: added multiple goals, 7-day weekly trends chart, and recurring schedules (`chrome.alarms`, cross-midnight, overlap rejection, and Delete all data reset).
+- 14 December 2026: closed gap checks and renamed extension to **Sidequest: stay on your main quest**. Ready for `git push -u origin main`.

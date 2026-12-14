@@ -1,8 +1,8 @@
-# Privacy Policy — Digital Discipline
+# Privacy Policy — Sidequest
 
 **Last updated:** 14 December 2026
 
-Digital Discipline is designed to keep all of your data strictly private on your own device.
+Sidequest: stay on your main quest is designed to keep all of your data strictly private on your own device.
 
 ## What data is stored
 

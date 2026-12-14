@@ -1,17 +1,22 @@
-# Chrome Web Store Listing & Permission Justifications
+# Chrome Web Store Listing & Permission Justifications — Sidequest
+
+## Extension name
+
+Sidequest: stay on your main quest
 
 ## Short description (<= 132 chars)
 
-Stay on your study or work goal with gentle focus prompts, a daily break allowance, and browser-time reports. All data stays local.
+Stay on your main quest with gentle focus prompts, a daily break allowance, and browser-time reports. All data stays local.
 
 ## Detailed store description
 
-Digital Discipline helps students and working professionals stay focused on a single study or work goal without harsh all-or-nothing blocking.
+Sidequest helps students and working professionals stay on their main quest without harsh all-or-nothing blocking.
 
 **How it works**
 
-- **Set your goal & duration:** Start a focus session (up to 24 hours) from the popup, pause or resume anytime, and track time left.
-- **Gentle focus check:** When you open a listed distracting site during a session, Digital Discipline asks whether you are taking a **Designated break**, using the site **For my goal**, visiting **Not planned**, or want to **Take me back**.
+- **Multiple goals & schedules:** Save, rename, and delete goals, or set recurring weekly schedules that start focus sessions automatically.
+- **Set your quest & duration:** Start a focus session (up to 24 hours) from the popup, pause or resume anytime, and track time left.
+- **Gentle focus check:** When you open a listed distracting site during a session, Sidequest asks whether you are taking a **Designated break**, using the site **For my goal**, visiting **Not planned**, or want to **Take me back**.
 - **Daily break allowance:** Set a daily leisure allowance that resets automatically at local midnight. Breaks within your allowance are never penalised.
 - **Escalating reminders & block:** Unplanned visits add to a single session distraction clock—reminding you at 5 and 10 minutes, and blocking listed sites at 15 minutes until the session ends (unless you take a break or type a goal reason).
 - **Daily browser-time report & local XP:** Review your goal, leisure, and distraction browser time, top distracting sites, rule-based habit suggestions (after 3 days of data), XP, level, and daily streak.
