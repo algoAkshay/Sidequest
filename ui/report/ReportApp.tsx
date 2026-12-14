@@ -5,7 +5,12 @@ import { formatLocalDate } from '@/core/leisure';
 import { calculateStreak, getEncouragementMessage, getLevelProgress } from '@/core/motivation';
 import { type DailyReportSummary, buildDailyReport } from '@/core/report';
 import { type Suggestion, countRecordedDays, generateSuggestions } from '@/core/suggestions';
-import { getSettings, getStoredMotivation, subscribeToStorageChanges } from '@/storage';
+import {
+  getActiveSession,
+  getSettings,
+  getStoredMotivation,
+  subscribeToStorageChanges,
+} from '@/storage';
 import { db } from '@/storage/db';
 import { Badge } from '@/ui/components/ui/badge';
 import { Button } from '@/ui/components/ui/button';
@@ -31,12 +36,13 @@ export function ReportApp() {
   const [loading, setLoading] = useState(true);
 
   const loadReport = useCallback(async () => {
-    const [segments, sessions, events, settings, motivation] = await Promise.all([
+    const [segments, sessions, events, settings, motivation, activeSession] = await Promise.all([
       db.segments.toArray(),
       db.sessions.toArray(),
       db.events.toArray(),
       getSettings(),
       getStoredMotivation(),
+      getActiveSession(),
     ]);
 
     const today = formatLocalDate(Date.now());
@@ -46,6 +52,7 @@ export function ReportApp() {
       sessions,
       events,
       blockedSites: settings.blockedSites,
+      activeSession,
     });
 
     const todayReport =
@@ -57,6 +64,7 @@ export function ReportApp() {
             sessions,
             events,
             blockedSites: settings.blockedSites,
+            activeSession,
           });
 
     const levelProgress = getLevelProgress(motivation.xp);
@@ -265,18 +273,37 @@ export function ReportApp() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Goals &amp; Events</CardTitle>
+                  <CardTitle className="text-base">Time by Goal &amp; Events</CardTitle>
                   <CardDescription>
-                    Recorded activity on {data.report.date} (browser time)
+                    Goal and distraction browser time per goal on {data.report.date}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
-                  {data.report.goalsWorkedOn.length === 0 ? (
-                    <p className="text-muted-foreground">No finished sessions on this date.</p>
+                  {data.report.goalBreakdown.length === 0 ? (
+                    <p className="text-muted-foreground">No goal activity on this date.</p>
                   ) : (
-                    <ul className="list-disc space-y-1 pl-4 text-slate-800">
-                      {data.report.goalsWorkedOn.map((goal) => (
-                        <li key={goal}>{goal}</li>
+                    <ul className="divide-y">
+                      {data.report.goalBreakdown.map((item) => (
+                        <li
+                          key={item.key}
+                          className="flex items-center justify-between gap-2 py-2 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-800">{item.goal}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {item.sessionsCount}{' '}
+                              {item.sessionsCount === 1 ? 'session' : 'sessions'}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right font-mono text-xs">
+                            <div className="text-emerald-700">
+                              Goal {formatDurationHMS(item.goalMs)}
+                            </div>
+                            <div className="text-amber-700">
+                              Distr. {formatDurationHMS(item.distractionMs)}
+                            </div>
+                          </div>
+                        </li>
                       ))}
                     </ul>
                   )}

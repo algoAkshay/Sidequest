@@ -1,4 +1,4 @@
-import { Plus, ShieldBan, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, ShieldBan, Target, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { addBlockedDomain } from '@/core/domain';
 import {
@@ -8,8 +8,16 @@ import {
   minutesToHoursAndMinutes,
   parseHoursAndMinutes,
 } from '@/core/duration';
+import { type GoalItem, addGoal, deleteGoal, renameGoal } from '@/core/goals';
 import { type LeisureUsage } from '@/core/leisure';
-import { getLeisureUsage, getSettings, saveSettings, subscribeToStorageChanges } from '@/storage';
+import {
+  getGoals,
+  getLeisureUsage,
+  getSettings,
+  saveGoals,
+  saveSettings,
+  subscribeToStorageChanges,
+} from '@/storage';
 import { deleteAllData } from '@/storage/sessionLifecycle';
 import { DEFAULT_SETTINGS, type Settings } from '@/storage/types';
 import { Button } from '@/ui/components/ui/button';
@@ -20,7 +28,14 @@ import { Label } from '@/ui/components/ui/label';
 export function OptionsApp() {
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
   const [leisureUsage, setLeisureUsage] = useState<LeisureUsage | null>(null);
+
+  const [goalInput, setGoalInput] = useState('');
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const [goalFeedback, setGoalFeedback] = useState<string | null>(null);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [editingGoalName, setEditingGoalName] = useState('');
 
   const [siteInput, setSiteInput] = useState('');
   const [siteError, setSiteError] = useState<string | null>(null);
@@ -35,8 +50,13 @@ export function OptionsApp() {
   const [deleting, setDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
-    const [loadedSettings, loadedUsage] = await Promise.all([getSettings(), getLeisureUsage()]);
+    const [loadedSettings, loadedUsage, loadedGoals] = await Promise.all([
+      getSettings(),
+      getLeisureUsage(),
+      getGoals(),
+    ]);
     setSettings(loadedSettings);
+    setGoals(loadedGoals);
     setLeisureUsage(loadedUsage);
     const split = minutesToHoursAndMinutes(loadedSettings.dailyAllowanceMinutes);
     setAllowanceHours(String(split.hours));
@@ -134,11 +154,63 @@ export function OptionsApp() {
     );
   }
 
+  async function handleAddGoal(event: React.FormEvent) {
+    event.preventDefault();
+    setGoalError(null);
+    setGoalFeedback(null);
+
+    const res = addGoal(goalInput, goals, () => crypto.randomUUID(), Date.now());
+    if (!res.ok) {
+      setGoalError(res.error);
+      return;
+    }
+
+    await saveGoals(res.goals);
+    setGoals(res.goals);
+    setGoalInput('');
+    setGoalFeedback(`Saved "${res.goal.name}"`);
+  }
+
+  async function handleSaveRename(goalId: string) {
+    setGoalError(null);
+    setGoalFeedback(null);
+
+    const res = renameGoal(goalId, editingGoalName, goals);
+    if (!res.ok) {
+      setGoalError(res.error);
+      return;
+    }
+
+    await saveGoals(res.goals);
+    setGoals(res.goals);
+    setEditingGoalId(null);
+    setEditingGoalName('');
+    setGoalFeedback(`Renamed to "${res.goal.name}"`);
+  }
+
+  async function handleDeleteGoal(goal: GoalItem) {
+    setGoalError(null);
+    setGoalFeedback(null);
+
+    const updated = deleteGoal(goal.id, goals);
+    await saveGoals(updated);
+    setGoals(updated);
+    if (editingGoalId === goal.id) {
+      setEditingGoalId(null);
+      setEditingGoalName('');
+    }
+    setGoalFeedback(`Deleted "${goal.name}"`);
+  }
+
   async function handleDeleteAllData() {
     setDeleting(true);
     try {
       await deleteAllData();
       setConfirmDelete(false);
+      setGoalInput('');
+      setGoalError(null);
+      setGoalFeedback(null);
+      setEditingGoalId(null);
       setSiteInput('');
       setSiteError(null);
       setSiteFeedback(null);
@@ -315,6 +387,136 @@ export function OptionsApp() {
                       {formatDurationHMS(leisureUsage.usedMs)}
                     </span>
                   </p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Target className="h-5 w-5 text-slate-700" />
+                  Saved Goals
+                </CardTitle>
+                <CardDescription>
+                  Save goals to pick quickly from the popup. Renaming or deleting a goal does not
+                  alter past session reports.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form onSubmit={handleAddGoal} className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex-1 space-y-1">
+                    <Label htmlFor="saved-goal-input" className="sr-only">
+                      Goal name
+                    </Label>
+                    <Input
+                      id="saved-goal-input"
+                      type="text"
+                      placeholder="e.g. Calculus homework or Feature review"
+                      value={goalInput}
+                      onChange={(e) => {
+                        setGoalInput(e.target.value);
+                        if (goalError) setGoalError(null);
+                        if (goalFeedback) setGoalFeedback(null);
+                      }}
+                    />
+                  </div>
+                  <Button type="submit">
+                    <Plus className="h-4 w-4" />
+                    Add goal
+                  </Button>
+                </form>
+
+                {goalError && (
+                  <p role="alert" className="text-xs font-medium text-destructive">
+                    {goalError}
+                  </p>
+                )}
+
+                {!goalError && goalFeedback && (
+                  <p className="text-xs font-medium text-emerald-700">{goalFeedback}</p>
+                )}
+
+                {goals.length === 0 ? (
+                  <div className="rounded-lg border border-dashed bg-slate-50/60 px-4 py-6 text-center text-sm text-muted-foreground">
+                    No saved goals yet. Add one above or create one when starting a session.
+                  </div>
+                ) : (
+                  <ul className="divide-y rounded-lg border bg-white">
+                    {goals.map((goal) => (
+                      <li
+                        key={goal.id}
+                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
+                      >
+                        {editingGoalId === goal.id ? (
+                          <div className="flex flex-1 items-center gap-2">
+                            <Input
+                              type="text"
+                              value={editingGoalName}
+                              aria-label={`Rename ${goal.name}`}
+                              onChange={(e) => setEditingGoalName(e.target.value)}
+                              className="h-8"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              aria-label={`Save rename for ${goal.name}`}
+                              onClick={() => void handleSaveRename(goal.id)}
+                              className="h-8 px-2"
+                            >
+                              <Check className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              aria-label="Cancel rename"
+                              onClick={() => {
+                                setEditingGoalId(null);
+                                setEditingGoalName('');
+                              }}
+                              className="h-8 px-2"
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="font-medium text-slate-800">{goal.name}</span>
+                            <div className="flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingGoalId(goal.id);
+                                  setEditingGoalName(goal.name);
+                                  setGoalError(null);
+                                  setGoalFeedback(null);
+                                }}
+                                aria-label={`Rename ${goal.name}`}
+                                className="h-8 text-muted-foreground"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Rename
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void handleDeleteGoal(goal)}
+                                aria-label={`Delete ${goal.name}`}
+                                className="h-8 text-muted-foreground hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                                Delete
+                              </Button>
+                            </div>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </CardContent>
             </Card>

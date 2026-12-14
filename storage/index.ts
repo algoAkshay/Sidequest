@@ -9,6 +9,7 @@ import {
   applyBreakUsage,
   normalizeLeisureUsage,
 } from '@/core/leisure';
+import type { GoalItem } from '@/core/goals';
 import type { ActiveBreak, SessionRuleState } from '@/core/rules';
 import type { ActiveSession } from '@/core/session';
 import type { OpenSegment } from '@/core/tracking';
@@ -204,6 +205,35 @@ export async function getStoredMotivation(): Promise<StoredMotivation> {
 export async function saveStoredMotivation(motivation: StoredMotivation): Promise<void> {
   await chrome.storage.local.set({
     [STORAGE_KEYS.MOTIVATION]: motivation,
+  });
+}
+
+/**
+ * Reads saved goals from chrome.storage.local.
+ */
+export async function getGoals(): Promise<GoalItem[]> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.GOALS);
+  const raw = result[STORAGE_KEYS.GOALS];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  return raw.filter(
+    (item): item is GoalItem =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as GoalItem).id === 'string' &&
+      typeof (item as GoalItem).name === 'string' &&
+      typeof (item as GoalItem).createdAt === 'number',
+  );
+}
+
+/**
+ * Persists saved goals to chrome.storage.local.
+ */
+export async function saveGoals(goals: GoalItem[]): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.GOALS]: goals,
   });
 }
 

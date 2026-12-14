@@ -263,11 +263,13 @@ export async function startNewSession(
   goal: string,
   plannedMinutes: number,
   now = Date.now(),
+  goalId?: string,
 ): Promise<ActiveSession> {
   await checkExpiredSession(now);
 
   const session = createSession({
     id: crypto.randomUUID(),
+    ...(goalId ? { goalId } : {}),
     goal,
     plannedMinutes,
     now,

@@ -1,6 +1,6 @@
 import { isDomainBlocked } from './domain';
 import { formatLocalDate } from './leisure';
-import type { FinishedSession } from './session';
+import type { ActiveSession, FinishedSession } from './session';
 import type { SegmentRecord } from './tracking';
 
 export interface ReportEvent {
@@ -15,6 +15,15 @@ export interface SiteDistractionTotal {
   durationMs: number;
 }
 
+export interface GoalBreakdownItem {
+  key: string;
+  goalId?: string;
+  goal: string;
+  goalMs: number;
+  distractionMs: number;
+  sessionsCount: number;
+}
+
 export interface DailyReportSummary {
   date: string;
   goalMs: number;
@@ -22,6 +31,7 @@ export interface DailyReportSummary {
   leisureMs: number;
   distractionMs: number;
   topDistractingSites: SiteDistractionTotal[];
+  goalBreakdown: GoalBreakdownItem[];
   remindersCount: number;
   blocksCount: number;
   breaksCount: number;
@@ -40,6 +50,7 @@ export function buildDailyReport(params: {
   sessions: readonly FinishedSession[];
   events: readonly ReportEvent[];
   blockedSites: readonly string[];
+  activeSession?: ActiveSession | null;
 }): DailyReportSummary {
   let goalMs = 0;
   let forMyGoalMs = 0;
@@ -47,6 +58,56 @@ export function buildDailyReport(params: {
   let distractionMs = 0;
 
   const distractionBySite = new Map<string, number>();
+
+  const sessionMetaById = new Map<string, { goalId?: string; goal: string }>();
+  for (const session of params.sessions) {
+    sessionMetaById.set(session.id, { goalId: session.goalId, goal: session.goal });
+  }
+  if (params.activeSession) {
+    sessionMetaById.set(params.activeSession.id, {
+      goalId: params.activeSession.goalId,
+      goal: params.activeSession.goal,
+    });
+  }
+
+  const goalAgg = new Map<
+    string,
+    {
+      goalId?: string;
+      goal: string;
+      goalMs: number;
+      distractionMs: number;
+      sessionIds: Set<string>;
+    }
+  >();
+
+  const ensureGoalBucket = (sessionId: string) => {
+    const meta = sessionMetaById.get(sessionId);
+    const goal = meta?.goal ?? 'Unknown goal';
+    const goalId = meta?.goalId;
+    const key = `${goalId ?? 'legacy'}::${goal}`;
+
+    let bucket = goalAgg.get(key);
+    if (!bucket) {
+      bucket = {
+        ...(goalId ? { goalId } : {}),
+        goal,
+        goalMs: 0,
+        distractionMs: 0,
+        sessionIds: new Set<string>(),
+      };
+      goalAgg.set(key, bucket);
+    }
+    bucket.sessionIds.add(sessionId);
+    return bucket;
+  };
+
+  const daySessions = params.sessions.filter(
+    (session) => formatLocalDate(session.start) === params.date,
+  );
+  for (const session of daySessions) {
+    ensureGoalBucket(session.id);
+  }
 
   for (const segment of params.segments) {
     if (formatLocalDate(segment.start) !== params.date) {
@@ -63,6 +124,7 @@ export function buildDailyReport(params: {
       if (isDomainBlocked(segment.domain, params.blockedSites)) {
         forMyGoalMs += duration;
       }
+      ensureGoalBucket(segment.sessionId).goalMs += duration;
     } else if (segment.category === 'leisure') {
       leisureMs += duration;
     } else if (segment.category === 'distraction') {
@@ -71,12 +133,27 @@ export function buildDailyReport(params: {
         segment.domain,
         (distractionBySite.get(segment.domain) ?? 0) + duration,
       );
+      ensureGoalBucket(segment.sessionId).distractionMs += duration;
     }
   }
 
   const topDistractingSites: SiteDistractionTotal[] = Array.from(distractionBySite.entries())
     .map(([domain, durationMs]) => ({ domain, durationMs }))
     .sort((a, b) => b.durationMs - a.durationMs || a.domain.localeCompare(b.domain));
+
+  const goalBreakdown: GoalBreakdownItem[] = Array.from(goalAgg.entries())
+    .map(([key, bucket]) => ({
+      key,
+      ...(bucket.goalId ? { goalId: bucket.goalId } : {}),
+      goal: bucket.goal,
+      goalMs: bucket.goalMs,
+      distractionMs: bucket.distractionMs,
+      sessionsCount: bucket.sessionIds.size,
+    }))
+    .sort(
+      (a, b) =>
+        b.goalMs - a.goalMs || b.distractionMs - a.distractionMs || a.goal.localeCompare(b.goal),
+    );
 
   let remindersCount = 0;
   let blocksCount = 0;
@@ -94,9 +171,6 @@ export function buildDailyReport(params: {
     else if (event.type === 'override') overridesCount += 1;
   }
 
-  const daySessions = params.sessions.filter(
-    (session) => formatLocalDate(session.start) === params.date,
-  );
   const completedSessionsCount = daySessions.filter((session) => session.completed).length;
   const goalsWorkedOn = Array.from(new Set(daySessions.map((session) => session.goal)));
 
@@ -107,6 +181,7 @@ export function buildDailyReport(params: {
     leisureMs,
     distractionMs,
     topDistractingSites,
+    goalBreakdown,
     remindersCount,
     blocksCount,
     breaksCount,

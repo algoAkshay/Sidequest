@@ -4,6 +4,7 @@ export type SessionStatus = 'running' | 'paused';
 
 export interface ActiveSession {
   id: string;
+  goalId?: string;
   goal: string;
   plannedMinutes: number;
   start: number;
@@ -15,6 +16,7 @@ export interface ActiveSession {
 
 export interface FinishedSession {
   id: string;
+  goalId?: string;
   goal: string;
   plannedMinutes: number;
   start: number;
@@ -40,6 +42,7 @@ export function validateGoal(rawGoal: string): GoalValidationResult {
  */
 export function createSession(params: {
   id: string;
+  goalId?: string;
   goal: string;
   plannedMinutes: number;
   now: number;
@@ -63,6 +66,7 @@ export function createSession(params: {
 
   return {
     id: params.id,
+    ...(params.goalId ? { goalId: params.goalId } : {}),
     goal: goalResult.goal,
     plannedMinutes: params.plannedMinutes,
     start: params.now,
@@ -146,6 +150,7 @@ export function finishSession(
 
   return {
     id: session.id,
+    ...(session.goalId ? { goalId: session.goalId } : {}),
     goal: session.goal,
     plannedMinutes: session.plannedMinutes,
     start: session.start,

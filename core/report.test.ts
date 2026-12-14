@@ -92,5 +92,87 @@ describe('buildDailyReport', () => {
     expect(report.blocksCount).toBe(1);
     expect(report.completedSessionsCount).toBe(1);
     expect(report.goalsWorkedOn).toEqual(['Finish report logic']);
+    expect(report.goalBreakdown).toEqual([
+      {
+        key: 'legacy::Finish report logic',
+        goal: 'Finish report logic',
+        goalMs: 25 * 60_000,
+        distractionMs: 15 * 60_000,
+        sessionsCount: 1,
+      },
+    ]);
+  });
+
+  it('tracks goal and distraction time per goal and preserves historical goal names', () => {
+    const report = buildDailyReport({
+      date: '2026-12-14',
+      blockedSites: ['youtube.com'],
+      sessions: [
+        {
+          id: 'sess-a',
+          goalId: 'g-1',
+          goal: 'Math (old name)',
+          plannedMinutes: 25,
+          start: localTime(10, 0),
+          end: localTime(10, 25),
+          completed: true,
+        },
+        {
+          id: 'sess-b',
+          goalId: 'g-1',
+          goal: 'Calculus (renamed)',
+          plannedMinutes: 25,
+          start: localTime(11, 0),
+          end: localTime(11, 25),
+          completed: true,
+        },
+      ],
+      segments: [
+        {
+          id: 'seg-a1',
+          sessionId: 'sess-a',
+          domain: 'khanacademy.org',
+          start: localTime(10, 0),
+          end: localTime(10, 20),
+          category: 'goal',
+        },
+        {
+          id: 'seg-a2',
+          sessionId: 'sess-a',
+          domain: 'youtube.com',
+          start: localTime(10, 20),
+          end: localTime(10, 25),
+          category: 'distraction',
+        },
+        {
+          id: 'seg-b1',
+          sessionId: 'sess-b',
+          domain: 'mit.edu',
+          start: localTime(11, 0),
+          end: localTime(11, 25),
+          category: 'goal',
+        },
+      ],
+      events: [],
+    });
+
+    expect(report.goalBreakdown).toEqual([
+      {
+        key: 'g-1::Calculus (renamed)',
+        goalId: 'g-1',
+        goal: 'Calculus (renamed)',
+        goalMs: 25 * 60_000,
+        distractionMs: 0,
+        sessionsCount: 1,
+      },
+      {
+        key: 'g-1::Math (old name)',
+        goalId: 'g-1',
+        goal: 'Math (old name)',
+        goalMs: 20 * 60_000,
+        distractionMs: 5 * 60_000,
+        sessionsCount: 1,
+      },
+    ]);
   });
 });

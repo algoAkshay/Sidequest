@@ -4,10 +4,12 @@ import { handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
 import { db } from './db';
 import {
   getActiveSession,
+  getGoals,
   getLeisureUsage,
   getSettings,
   getStoredMotivation,
   getTabDecision,
+  saveGoals,
   saveSettings,
   setTabDecision,
 } from './index';
@@ -167,7 +169,9 @@ describe('Section 10 storage and lifecycle integration', () => {
   it('deletes all data from chrome.storage, Dexie, and alarms', async () => {
     const t0 = new Date(2026, 11, 14, 16, 0, 0).getTime();
     await saveSettings({ blockedSites: ['youtube.com'], dailyAllowanceMinutes: 45 });
-    const session = await startNewSession('Clean reset test', 25, t0);
+    await saveGoals([{ id: 'g-reset', name: 'Deep focus', createdAt: t0 }]);
+    const session = await startNewSession('Deep focus', 25, t0, 'g-reset');
+    expect(session.goalId).toBe('g-reset');
     await db.segments.put({
       id: 'seg-reset',
       sessionId: session.id,
@@ -193,6 +197,7 @@ describe('Section 10 storage and lifecycle integration', () => {
     expect(await db.segments.count()).toBe(0);
     expect(await db.sessions.count()).toBe(0);
     expect(await db.events.count()).toBe(0);
+    expect(await getGoals()).toEqual([]);
     expect(await getSettings()).toEqual({ blockedSites: [], dailyAllowanceMinutes: 30 });
     expect((await getLeisureUsage(t0)).usedMs).toBe(0);
   });

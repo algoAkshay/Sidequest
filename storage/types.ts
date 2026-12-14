@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   ACTIVE_BREAK: 'dd_active_break',
   SESSION_RULE_STATE: 'dd_session_rule_state',
   MOTIVATION: 'dd_motivation',
+  GOALS: 'dd_goals',
 } as const;
 
 export interface StoredMotivation {

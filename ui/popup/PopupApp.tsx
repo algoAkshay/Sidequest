@@ -8,14 +8,17 @@ import {
   minutesToHoursAndMinutes,
   parseHoursAndMinutes,
 } from '@/core/duration';
+import { type GoalItem, findOrCreateGoal } from '@/core/goals';
 import { getRemainingAllowanceMs } from '@/core/leisure';
 import { type ActiveBreak, getBreakRemainingMs, isBreakExpired } from '@/core/rules';
 import { type ActiveSession, getRemainingMs, isSessionExpired, validateGoal } from '@/core/session';
 import {
   getActiveBreak,
   getActiveSession,
+  getGoals,
   getLeisureUsage,
   getSettings,
+  saveGoals,
   subscribeToStorageChanges,
 } from '@/storage';
 import {
@@ -39,6 +42,8 @@ export function PopupApp() {
   const [busy, setBusy] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [activeBreak, setActiveBreak] = useState<ActiveBreak | null>(null);
+  const [savedGoals, setSavedGoals] = useState<GoalItem[]>([]);
+  const [selectedGoalId, setSelectedGoalId] = useState<string>('');
   const [blockedCount, setBlockedCount] = useState(0);
   const [remainingAllowanceMs, setRemainingAllowanceMs] = useState(0);
 
@@ -62,15 +67,17 @@ export function PopupApp() {
       loadedBreak = null;
     }
 
-    const [session, settings, usage] = await Promise.all([
+    const [session, settings, usage, goals] = await Promise.all([
       getActiveSession(),
       getSettings(),
       getLeisureUsage(currentNow),
+      getGoals(),
     ]);
 
     setNow(currentNow);
     setActiveSession(session);
     setActiveBreak(loadedBreak);
+    setSavedGoals(goals);
     setBlockedCount(settings.blockedSites.length);
     setRemainingAllowanceMs(
       getRemainingAllowanceMs(settings.dailyAllowanceMinutes, usage, currentNow),
@@ -79,6 +86,7 @@ export function PopupApp() {
     if (session) {
       const split = minutesToHoursAndMinutes(session.plannedMinutes);
       setGoalInput(session.goal);
+      setSelectedGoalId(session.goalId ?? '');
       setHoursInput(String(split.hours));
       setMinutesInput(String(split.minutes));
     } else if (expired?.completed) {
@@ -183,11 +191,46 @@ export function PopupApp() {
 
     setBusy(true);
     try {
-      const started = await startNewSession(goalResult.goal, lengthResult.totalMinutes);
+      const picked = selectedGoalId
+        ? savedGoals.find((item) => item.id === selectedGoalId)
+        : undefined;
+
+      let resolvedGoalId: string;
+      let resolvedGoalName: string;
+
+      if (picked && picked.name === goalResult.goal) {
+        resolvedGoalId = picked.id;
+        resolvedGoalName = picked.name;
+      } else {
+        const ensured = findOrCreateGoal(
+          goalResult.goal,
+          savedGoals,
+          () => crypto.randomUUID(),
+          Date.now(),
+        );
+        if (!ensured.ok) {
+          setError(ensured.error);
+          return;
+        }
+        if (ensured.created) {
+          await saveGoals(ensured.goals);
+          setSavedGoals(ensured.goals);
+        }
+        resolvedGoalId = ensured.goal.id;
+        resolvedGoalName = ensured.goal.name;
+      }
+
+      const started = await startNewSession(
+        resolvedGoalName,
+        lengthResult.totalMinutes,
+        Date.now(),
+        resolvedGoalId,
+      );
       setNow(Date.now());
       setActiveSession(started);
       const split = minutesToHoursAndMinutes(started.plannedMinutes);
       setGoalInput(started.goal);
+      setSelectedGoalId(started.goalId ?? '');
       setHoursInput(String(split.hours));
       setMinutesInput(String(split.minutes));
     } finally {
@@ -338,6 +381,35 @@ export function PopupApp() {
                 </div>
               )}
 
+              {!isLocked && savedGoals.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="saved-goal-select">Saved goal</Label>
+                  <select
+                    id="saved-goal-select"
+                    value={selectedGoalId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedGoalId(id);
+                      const found = savedGoals.find((g) => g.id === id);
+                      if (found) {
+                        setGoalInput(found.name);
+                      } else {
+                        setGoalInput('');
+                      }
+                      if (error) setError(null);
+                    }}
+                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <option value="">Create new goal...</option>
+                    {savedGoals.map((goal) => (
+                      <option key={goal.id} value={goal.id}>
+                        {goal.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label htmlFor="session-goal">Goal</Label>
                 <Input
@@ -346,7 +418,12 @@ export function PopupApp() {
                   placeholder="What are you working on?"
                   value={goalInput}
                   onChange={(e) => {
-                    setGoalInput(e.target.value);
+                    const nextVal = e.target.value;
+                    setGoalInput(nextVal);
+                    const exactMatch = savedGoals.find(
+                      (g) => g.name.toLowerCase() === nextVal.trim().toLowerCase(),
+                    );
+                    setSelectedGoalId(exactMatch ? exactMatch.id : '');
                     if (error) setError(null);
                   }}
                   readOnly={isLocked}
