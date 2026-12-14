@@ -8,6 +8,7 @@ import { getEffectiveDistractionScheduleMs } from '@/core/rules';
 import { allowSiteWithDecision, loadRulePageContext, takeUserBack } from '@/ui/lib/rulePageActions';
 import { db } from './db';
 import {
+  acceptConsent,
   clearTabSafeTarget,
   getOpenSegment,
   getTabReturnEntry,
@@ -205,6 +206,7 @@ describe('Return to my goal navigation flows', () => {
     await db.segments.clear();
     await db.sessions.clear();
     await db.events.clear();
+    await acceptConsent();
     await saveSettings({ ...DEFAULT_SETTINGS, blockedSites: ['youtube.com'] });
   });
 

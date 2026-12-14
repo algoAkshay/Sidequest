@@ -9,8 +9,10 @@ import {
   handleScheduleAlarm,
   syncScheduleAlarms,
 } from '@/background/scheduler';
+import { syncTracking } from '@/background/tracker';
 import { db } from './db';
 import {
+  acceptConsent,
   getActiveSession,
   getGoals,
   getLeisureUsage,
@@ -127,6 +129,7 @@ describe('Section 10 storage and lifecycle integration', () => {
     await db.segments.clear();
     await db.sessions.clear();
     await db.events.clear();
+    await acceptConsent();
   });
 
   it('awards XP once per session and saves finished record', async () => {
@@ -349,6 +352,9 @@ describe('Section 10 storage and lifecycle integration', () => {
     ]);
     const enforced = await resolveTabCategoryAndEnforce(t0 + 70_000);
     expect(enforced.redirectedToRulePage).toBe(true);
+    expect(env.chromeMock.tabs.update).toHaveBeenCalledWith(77, {
+      url: 'chrome-extension://test-ext-id/block.html?tabId=77',
+    });
 
     // After a block, ending early without a reason throws; with reason succeeds and saves reason
     await saveSessionRuleState({
@@ -387,5 +393,38 @@ describe('Section 10 storage and lifecycle integration', () => {
       personalMessage: '',
       idleTimeoutMinutes: 1,
     });
+  });
+
+  it('blocks tracking, prompts, blocking, and schedules before first-run consent is accepted', async () => {
+    delete env.localStore.dd_consent;
+    const t0 = new Date(2026, 11, 14, 9, 0, 0).getTime();
+
+    await saveSettings({ ...DEFAULT_SETTINGS, blockedSites: ['youtube.com'] });
+    await saveSchedules([
+      {
+        id: 'sch-consent',
+        days: [1],
+        startMinutes: 9 * 60,
+        lengthMinutes: 30,
+        goalId: 'g-1',
+        goalName: 'Morning Study',
+        enabled: true,
+      },
+    ]);
+
+    await syncScheduleAlarms(t0 - 60_000);
+    expect(env.alarms.size).toBe(0);
+
+    await checkAndRunDueSchedules(t0);
+    expect(await getActiveSession()).toBeNull();
+
+    // Even if an active session exists in storage, background tracking and rules do not run
+    await startNewSession('Test', 25, t0);
+    const enforced = await resolveTabCategoryAndEnforce(t0 + 1000);
+    expect(enforced.redirectedToRulePage).toBe(false);
+    expect(env.chromeMock.tabs.update).not.toHaveBeenCalled();
+
+    await syncTracking();
+    expect(await getOpenSegment()).toBeNull();
   });
 });

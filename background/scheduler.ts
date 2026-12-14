@@ -3,6 +3,7 @@ import {
   getActiveSession,
   getSchedules,
   getTriggeredOccurrences,
+  hasAcceptedConsent,
   markOccurrenceTriggered,
 } from '@/storage';
 import { startNewSession } from '@/storage/sessionLifecycle';
@@ -41,6 +42,10 @@ export function syncScheduleAlarms(now = Date.now()): Promise<void> {
       }
     }
 
+    if (!(await hasAcceptedConsent())) {
+      return;
+    }
+
     const schedules = await getSchedules();
     for (const schedule of schedules) {
       if (!schedule.enabled) {
@@ -63,6 +68,10 @@ export function syncScheduleAlarms(now = Date.now()): Promise<void> {
  */
 export function checkAndRunDueSchedules(now = Date.now()): Promise<void> {
   return enqueueScheduleTask(async () => {
+    if (!(await hasAcceptedConsent())) {
+      return;
+    }
+
     const [schedules, triggeredList] = await Promise.all([
       getSchedules(),
       getTriggeredOccurrences(),

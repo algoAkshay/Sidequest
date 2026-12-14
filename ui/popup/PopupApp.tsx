@@ -26,6 +26,7 @@ import {
   getLeisureUsage,
   getSessionRuleState,
   getSettings,
+  hasAcceptedConsent,
   saveGoals,
   subscribeToStorageChanges,
 } from '@/storage';
@@ -48,6 +49,7 @@ export function PopupApp() {
   const defaultLength = minutesToHoursAndMinutes(DEFAULT_SESSION_MINUTES);
 
   const [loading, setLoading] = useState(true);
+  const [consentAccepted, setConsentAccepted] = useState(true);
   const [busy, setBusy] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [activeBreak, setActiveBreak] = useState<ActiveBreak | null>(null);
@@ -80,15 +82,19 @@ export function PopupApp() {
       loadedBreak = null;
     }
 
-    const [session, settings, usage, goals, ruleState, warningNotice] = await Promise.all([
-      getActiveSession(),
-      getSettings(),
-      getLeisureUsage(currentNow),
-      getGoals(),
-      getSessionRuleState(),
-      getActiveWarningNotice(),
-    ]);
+    const [session, settings, usage, goals, ruleState, warningNotice, accepted] = await Promise.all(
+      [
+        getActiveSession(),
+        getSettings(),
+        getLeisureUsage(currentNow),
+        getGoals(),
+        getSessionRuleState(),
+        getActiveWarningNotice(),
+        hasAcceptedConsent(),
+      ],
+    );
 
+    setConsentAccepted(accepted);
     setNow(currentNow);
     setActiveSession(session);
     setActiveBreak(loadedBreak);
@@ -197,6 +203,11 @@ export function PopupApp() {
     event.preventDefault();
     setError(null);
     setStatusMessage(null);
+
+    if (!consentAccepted) {
+      setError('Review and agree to the privacy notice before starting a session.');
+      return;
+    }
 
     const goalResult = validateGoal(goalInput);
     if (!goalResult.ok) {
@@ -350,6 +361,10 @@ export function PopupApp() {
     void chrome.tabs.create({ url: chrome.runtime.getURL('/report.html') });
   }
 
+  function handleOpenConsent() {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('/consent.html') });
+  }
+
   return (
     <div className="w-[360px] bg-slate-50 p-3">
       <Card className="border-slate-200 shadow-sm">
@@ -394,6 +409,18 @@ export function PopupApp() {
         <CardContent>
           {loading ? (
             <div className="py-8 text-center text-sm text-muted-foreground">Loading...</div>
+          ) : !consentAccepted ? (
+            <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+              <p className="text-sm font-semibold">Privacy &amp; consent required</p>
+              <p className="leading-relaxed text-amber-900">
+                Before Sidequest tracks active-session domains or starts focus/schedule timers,
+                please review what is stored locally on your device and click{' '}
+                <strong>I agree</strong>.
+              </p>
+              <Button type="button" onClick={handleOpenConsent} className="w-full">
+                Review &amp; Agree
+              </Button>
+            </div>
           ) : (
             <form onSubmit={handleStart} className="space-y-4">
               <div className="rounded-lg border bg-slate-50 px-4 py-3 text-center">

@@ -14,6 +14,7 @@ import {
   clearTabSafeTarget,
   getActiveSession,
   getSettings,
+  hasAcceptedConsent,
   migrateTabNavigationState,
   pruneBlockedSafeTargets,
 } from '@/storage';
@@ -36,6 +37,9 @@ export default defineBackground(() => {
 
   const initialize = async (isBrowserStartup: boolean) => {
     await syncIdleInterval();
+    if (!(await hasAcceptedConsent())) {
+      return;
+    }
     await recoverStaleTracking(isBrowserStartup);
     await checkExpiredSession();
     await checkAndRunDueSchedules();
@@ -49,8 +53,13 @@ export default defineBackground(() => {
     void initialize(true);
   });
 
-  chrome.runtime.onInstalled.addListener(() => {
-    void initialize(false);
+  chrome.runtime.onInstalled.addListener((details) => {
+    void (async () => {
+      await initialize(false);
+      if (details.reason === 'install' && !(await hasAcceptedConsent())) {
+        await chrome.tabs.create({ url: chrome.runtime.getURL('/consent.html') });
+      }
+    })();
   });
 
   chrome.tabs.onActivated.addListener(() => {
@@ -95,6 +104,17 @@ export default defineBackground(() => {
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') {
+      return;
+    }
+
+    if (changes[STORAGE_KEYS.CONSENT]) {
+      void (async () => {
+        if (await hasAcceptedConsent()) {
+          await checkAndRunDueSchedules();
+          await syncScheduleAlarms();
+          await syncTracking();
+        }
+      })();
       return;
     }
 

@@ -12,54 +12,128 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <h1 class="mt-2 text-3xl font-extrabold text-ink sm:text-4xl">
         Sidequest keeps everything in your browser
       </h1>
-      <p class="mt-2 text-sm text-slate-500">Last updated: 14 December 2026</p>
+      <p class="mt-2 text-sm text-slate-500">
+        Last updated: 14 December 2026 &middot; Contact:{' '}
+        <a href="mailto:algoakshay07@gmail.com" class="font-medium text-slate-700 underline">
+          algoakshay07@gmail.com
+        </a>
+      </p>
 
       <div class="mt-8 space-y-7 text-base leading-relaxed text-slate-700">
         <div>
-          <h2 class="text-xl font-bold text-ink">1. No account and no server</h2>
+          <h2 class="text-xl font-bold text-ink">1. First-run consent &amp; local-only storage</h2>
           <p class="mt-2">
-            Sidequest runs completely inside Google Chrome on your own computer. There is no user
-            account, no sign-in, and no remote server receiving your activity.
+            Sidequest runs completely inside Google Chrome on your own computer. On install, it opens
+            a first-run consent page and does not track websites, show prompts, block sites, or run
+            schedules until you click <strong>I agree</strong>. There is no user account, no
+            sign-in, and no remote server receiving your activity.
           </p>
         </div>
 
         <div>
-          <h2 class="text-xl font-bold text-ink">2. What is saved on your computer</h2>
+          <h2 class="text-xl font-bold text-ink">2. Data collected on your device</h2>
           <ul class="mt-2 list-disc space-y-2 pl-5">
             <li>
-              Your blocked website list, daily break allowance, distraction warning settings,
-              personal message, idle timeout, saved goals, schedules, and XP.
+              <strong>Website domains &amp; time spent:</strong> During active focus sessions,
+              Sidequest records only website domain names (for example <strong>youtube.com</strong>{' '}
+              or <strong>leetcode.com</strong>) and time spent in Goal, Break, or Distraction
+              categories. Full web addresses, search queries, and page contents are never saved to
+              history.
             </li>
             <li>
-              Your completed focus sessions and browser-time summaries using website names only (for
-              example, <strong>youtube.com</strong>).
+              <strong>Goals, settings &amp; typed reasons:</strong> Your saved goals, blocked
+              website list, daily break allowance, warning/block limits, personal message, idle
+              timeout, recurring schedules, XP, and any reasons you type for goal overrides or ending
+              a blocked session early.
             </li>
             <li>
-              While a prompt or block screen is open, Chrome temporarily remembers the page you were
-              trying to visit just so it can take you back when your session ends. That link is
-              never saved to your history.
+              <strong>Temporary return links:</strong> While a prompt or block screen is open,
+              Chrome holds your previous page link temporarily in session storage just so the{' '}
+              <strong>Back to [Site]</strong> button can return you there. It is never written to
+              permanent history.
             </li>
           </ul>
         </div>
 
         <div>
-          <h2 class="text-xl font-bold text-ink">3. What is never saved or shared</h2>
-          <ul class="mt-2 list-disc space-y-2 pl-5">
-            <li>No full web addresses, search queries, or page contents are saved in history.</li>
-            <li>
-              No Incognito browsing history is ever saved—even if you turn on{' '}
-              <strong>Allow in Incognito</strong> so prompts and blocks work there too.
-            </li>
-            <li>No ads, analytics, or third-party trackers are included.</li>
-          </ul>
-        </div>
-
-        <div>
-          <h2 class="text-xl font-bold text-ink">4. Deleting your data</h2>
+          <h2 class="text-xl font-bold text-ink">3. How data is used — no sharing or selling</h2>
           <p class="mt-2">
-            You can wipe all saved goals, blocked sites, schedules, reports, and XP at any time by
-            opening Sidequest Settings and clicking <strong>Delete all data</strong>, or by removing
-            the extension from Chrome.
+            Your data is used strictly on your device to run focus timers, display in-page warning
+            toasts or block screens on listed sites, manage your daily break allowance, and generate
+            your daily/7-day reports, streaks, and rule-based suggestions. Sidequest never sells,
+            rents, transfers, or shares any data with third parties, and contains no ads or
+            analytics.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-xl font-bold text-ink">4. Incognito windows</h2>
+          <p class="mt-2">
+            If you explicitly turn on <strong>Allow in Incognito</strong> in Chrome, listed
+            distracting sites are blocked there directly <strong>without a prompt</strong>, and{' '}
+            <strong>no incognito browsing history is ever saved</strong>.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-xl font-bold text-ink">5. Permissions explained</h2>
+          <ul class="mt-2 list-disc space-y-2 pl-5 text-sm sm:text-base">
+            <li>
+              <strong>storage:</strong> Saves settings, goals, schedules, consent, active timers,
+              and XP locally, plus temporary return targets in session storage.
+            </li>
+            <li>
+              <strong>alarms:</strong> Runs reliable timers for session completion, breaks, warning
+              and block thresholds, tracking heartbeats, and recurring schedules.
+            </li>
+            <li>
+              <strong>tabs:</strong> Checks the active tab&rsquo;s domain and audio state during
+              sessions, opens prompt/block screens on listed sites, and returns you to your safe
+              study tab.
+            </li>
+            <li>
+              <strong>idle:</strong> Pauses tracking when your device is locked or idle (unless audio
+              is playing).
+            </li>
+            <li>
+              <strong>notifications:</strong> Delivers scheduled session alerts, break-end notices,
+              and fallback reminders when optional in-page toast access is not enabled.
+            </li>
+            <li>
+              <strong>scripting:</strong> Injects the lightweight top-right warning toast into the
+              active distracting tab at your warning thresholds.
+            </li>
+            <li>
+              <strong>Optional site access (per configured domain):</strong> Requested only for the
+              specific distracting domains you add so Sidequest can show the in-page warning toast
+              there—never requested for all websites on install.
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <h2 class="text-xl font-bold text-ink">6. Chrome Web Store Limited Use statement</h2>
+          <p class="mt-2">
+            Sidequest&rsquo;s use of information received from Chrome APIs adheres to the Chrome Web
+            Store User Data Policy, including the <strong>Limited Use</strong> requirements. Information
+            is used strictly on your device to provide user-facing focus and browser-time reporting
+            features, and is never transferred, sold, or used for advertising or unrelated purposes.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-xl font-bold text-ink">7. Deleting your data &amp; contact</h2>
+          <p class="mt-2">
+            You can wipe all saved goals, blocked sites, schedules, reports, typed reasons, XP, and
+            consent at any time by opening Sidequest Settings and clicking{' '}
+            <strong>Delete all data</strong>, or by uninstalling the extension from Chrome.
+          </p>
+          <p class="mt-2">
+            Questions? Email{' '}
+            <a href="mailto:algoakshay07@gmail.com" class="font-medium text-ink underline">
+              algoakshay07@gmail.com
+            </a>
+            .
           </p>
         </div>
       </div>

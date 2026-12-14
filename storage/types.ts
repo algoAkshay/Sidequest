@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const STORAGE_KEYS = {
   SETTINGS: 'dd_settings',
+  CONSENT: 'dd_consent',
   ACTIVE_SESSION: 'dd_active_session',
   LEISURE_USAGE: 'dd_leisure_usage',
   OPEN_SEGMENT: 'dd_open_segment',
@@ -37,6 +38,11 @@ export const STORAGE_KEYS = {
   SCHEDULES: 'dd_schedules',
   TRIGGERED_OCCURRENCES: 'dd_triggered_occurrences',
 } as const;
+
+export interface ConsentState {
+  accepted: boolean;
+  acceptedAt: number | null;
+}
 
 export interface StoredMotivation {
   xp: number;

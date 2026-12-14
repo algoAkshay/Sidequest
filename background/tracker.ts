@@ -14,6 +14,7 @@ import {
   getActiveSession,
   getOpenSegment,
   getSettings,
+  hasAcceptedConsent,
   saveOpenSegment,
 } from '@/storage';
 import { db } from '@/storage/db';
@@ -159,6 +160,12 @@ export function recoverStaleTracking(isBrowserStartup: boolean): Promise<void> {
  */
 export function syncTracking(): Promise<void> {
   return enqueueTrackingTask(async () => {
+    if (!(await hasAcceptedConsent())) {
+      await clearOpenSegment();
+      await ensureHeartbeatAlarm(false);
+      return;
+    }
+
     const now = Date.now();
     const { category, redirectedToRulePage, activeDistractingTab } =
       await resolveTabCategoryAndEnforce(now);

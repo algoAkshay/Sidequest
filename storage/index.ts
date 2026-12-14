@@ -27,6 +27,7 @@ import { extractTrackedDomain } from '@/core/tracking';
 import type { OpenSegment } from '@/core/tracking';
 import {
   type ActiveWarningNotice,
+  type ConsentState,
   DEFAULT_MOTIVATION,
   DEFAULT_SETTINGS,
   SESSION_STORAGE_KEYS,
@@ -118,6 +119,32 @@ function sanitizeSettings(raw: unknown): Settings {
     personalMessage: personalMessageResult.ok ? personalMessageResult.message : '',
     idleTimeoutMinutes: idleResult.ok ? idleResult.minutes : DEFAULT_IDLE_TIMEOUT_MINUTES,
   };
+}
+
+export async function getConsentState(): Promise<ConsentState> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.CONSENT);
+  const raw = result[STORAGE_KEYS.CONSENT];
+  if (!raw || typeof raw !== 'object') {
+    return { accepted: false, acceptedAt: null };
+  }
+  const record = raw as Partial<ConsentState>;
+  return {
+    accepted: record.accepted === true,
+    acceptedAt: typeof record.acceptedAt === 'number' ? record.acceptedAt : null,
+  };
+}
+
+export async function hasAcceptedConsent(): Promise<boolean> {
+  const state = await getConsentState();
+  return state.accepted;
+}
+
+export async function acceptConsent(now = Date.now()): Promise<ConsentState> {
+  const next: ConsentState = { accepted: true, acceptedAt: now };
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.CONSENT]: next,
+  });
+  return next;
 }
 
 /**

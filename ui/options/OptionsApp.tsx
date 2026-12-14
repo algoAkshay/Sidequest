@@ -834,12 +834,13 @@ export function OptionsApp() {
 
                 <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-muted-foreground">
                   <span className="font-medium text-slate-700">Tip — Incognito windows:</span> To
-                  apply prompts and blocks in Incognito, open{' '}
+                  block listed sites in Incognito, open{' '}
                   <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
                     chrome://extensions
                   </code>{' '}
                   → Sidequest: stay on your main quest → Details → enable{' '}
-                  <strong>Allow in Incognito</strong>. Incognito browsing history is never saved.
+                  <strong>Allow in Incognito</strong>. Listed sites are blocked there without a
+                  prompt, and no incognito history is saved.
                 </p>
               </CardContent>
             </Card>

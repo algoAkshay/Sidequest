@@ -30,6 +30,7 @@ import {
   getSettings,
   getTabDecision,
   getTabSafeTarget,
+  hasAcceptedConsent,
   saveSessionRuleState,
   setActiveWarningNotice,
   setLastSafeTarget,
@@ -238,6 +239,11 @@ export async function resolveTabCategoryAndEnforce(now = Date.now()): Promise<{
   redirectedToRulePage: boolean;
   activeDistractingTab: ActiveDistractingTabTarget | null;
 }> {
+  if (!(await hasAcceptedConsent())) {
+    await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
+  }
+
   const activeSession = await getActiveSession();
   if (!activeSession) {
     await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
@@ -384,7 +390,10 @@ export async function resolveTabCategoryAndEnforce(now = Date.now()): Promise<{
     return { category: 'goal', redirectedToRulePage: true, activeDistractingTab: null };
   }
 
-  // No valid decision for this tab + listed site -> open prompt or block page
+  const isIncognito = Boolean(tab.incognito || focusedWindow.incognito);
+
+  // No valid decision for this tab + listed site -> in Incognito block directly without a prompt
+  // (no incognito history is saved); in normal windows open prompt or block page.
   await redirectTabToRulePage({
     tabId: tab.id,
     rawUrl,
@@ -392,7 +401,7 @@ export async function resolveTabCategoryAndEnforce(now = Date.now()): Promise<{
     blockedDomain,
     blockedSites: settings.blockedSites,
     sessionId: activeSession.id,
-    targetPrefix: ruleState.blocked ? blockPrefix : promptPrefix,
+    targetPrefix: ruleState.blocked || isIncognito ? blockPrefix : promptPrefix,
   });
 
   return { category: 'goal', redirectedToRulePage: true, activeDistractingTab: null };
