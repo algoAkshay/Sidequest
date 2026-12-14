@@ -1,6 +1,7 @@
 import { ArrowLeft, Coffee, ShieldAlert, Target } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatDurationHMS } from '@/core/duration';
+import { formatBackButtonLabel } from '@/core/navigation';
 import {
   type RulePageContext,
   allowSiteWithDecision,
@@ -20,6 +21,7 @@ export function BlockApp() {
   const [reason, setReason] = useState('');
   const [breakError, setBreakError] = useState<string | null>(null);
   const [reasonError, setReasonError] = useState<string | null>(null);
+  const [returnFallback, setReturnFallback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -40,8 +42,21 @@ export function BlockApp() {
     );
   }
 
-  const { tabId, entry, session, remainingAllowanceMs, personalMessage } = context;
+  const { tabId, entry, returnTarget, session, remainingAllowanceMs, personalMessage } = context;
   const hasAllowance = remainingAllowanceMs > 0;
+  const backButtonLabel = formatBackButtonLabel(returnTarget);
+
+  async function handleReturnToGoal() {
+    setBusy(true);
+    try {
+      const result = await takeUserBack(tabId, entry);
+      if (!result.returned && result.fallbackMessage) {
+        setReturnFallback(result.fallbackMessage);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!entry || !session) {
     return (
@@ -51,11 +66,22 @@ export function BlockApp() {
             <CardTitle>Block lifted</CardTitle>
             <CardDescription>Your focus session has ended.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button onClick={() => void takeUserBack(tabId, entry)} className="w-full">
-              <ArrowLeft className="h-4 w-4" />
-              Return
-            </Button>
+          <CardContent className="space-y-3">
+            {returnTarget ? (
+              <Button onClick={() => void handleReturnToGoal()} disabled={busy} className="w-full">
+                <ArrowLeft className="h-4 w-4" />
+                {backButtonLabel}
+              </Button>
+            ) : (
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-muted-foreground">
+                Please switch back to your study tab manually, or close this tab.
+              </p>
+            )}
+            {returnFallback && (
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-muted-foreground">
+                {returnFallback}
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -126,15 +152,22 @@ export function BlockApp() {
         </CardHeader>
 
         <CardContent className="space-y-5">
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void takeUserBack(tabId, entry)}
-            className="w-full"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Return to my goal
-          </Button>
+          {returnTarget && !returnFallback ? (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleReturnToGoal()}
+              className="w-full"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {backButtonLabel}
+            </Button>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-center text-xs text-muted-foreground">
+              {returnFallback ??
+                'No previous study tab or page was found. Please switch back to your study tab manually.'}
+            </div>
+          )}
 
           {session.status === 'paused' ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">

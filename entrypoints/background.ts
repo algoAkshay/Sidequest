@@ -7,9 +7,10 @@ import {
 import { recoverStaleTracking, syncTracking } from '@/background/tracker';
 import { IDLE_DETECTION_SECONDS } from '@/core/tracking';
 import {
+  clearLastSafeTargetIfTab,
   clearTabDecision,
   clearTabReturnEntry,
-  clearTabSafeUrl,
+  clearTabSafeTarget,
   getActiveSession,
   getSettings,
 } from '@/storage';
@@ -67,7 +68,8 @@ export default defineBackground(() => {
     void (async () => {
       await clearTabDecision(tabId);
       await clearTabReturnEntry(tabId);
-      await clearTabSafeUrl(tabId);
+      await clearTabSafeTarget(tabId);
+      await clearLastSafeTargetIfTab(tabId);
       await syncTracking();
     })();
   });

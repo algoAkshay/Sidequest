@@ -1,7 +1,10 @@
 import { getRemainingAllowanceMs } from '@/core/leisure';
+import { type ReturnTarget, formatWebsiteDisplayName } from '@/core/navigation';
 import type { ActiveSession } from '@/core/session';
 import type { DistractionLimits } from '@/core/settingsRules';
+import { extractTrackedDomain } from '@/core/tracking';
 import {
+  clearLastSafeTargetIfTab,
   clearTabDecision,
   clearTabReturnEntry,
   getActiveSession,
@@ -17,10 +20,51 @@ import type { TabReturnEntry } from '@/storage/types';
 export interface RulePageContext {
   tabId: number | null;
   entry: TabReturnEntry | null;
+  returnTarget: ReturnTarget | null;
   session: ActiveSession | null;
   remainingAllowanceMs: number;
   personalMessage: string;
   distractionLimits: DistractionLimits;
+}
+
+export interface TakeUserBackResult {
+  returned: boolean;
+  fallbackMessage?: string;
+}
+
+async function resolveEffectiveReturnTarget(
+  tabId: number | null,
+  entry: TabReturnEntry | null,
+): Promise<ReturnTarget | null> {
+  if (!entry) {
+    return null;
+  }
+
+  let target: ReturnTarget | null = entry.returnTarget ?? null;
+
+  if (!target && entry.safeUrl && tabId !== null) {
+    const domain = extractTrackedDomain(entry.safeUrl);
+    if (domain) {
+      target = {
+        kind: 'same_tab',
+        tabId,
+        url: entry.safeUrl,
+        domain,
+        label: formatWebsiteDisplayName(domain),
+      };
+    }
+  }
+
+  if (target?.kind === 'other_tab' && chrome.tabs?.get) {
+    try {
+      await chrome.tabs.get(target.tabId);
+    } catch {
+      await clearLastSafeTargetIfTab(target.tabId);
+      return null;
+    }
+  }
+
+  return target;
 }
 
 export async function loadRulePageContext(): Promise<RulePageContext> {
@@ -41,11 +85,13 @@ export async function loadRulePageContext(): Promise<RulePageContext> {
     tabId !== null ? getTabReturnEntry(tabId) : Promise.resolve(null),
   ]);
 
+  const returnTarget = await resolveEffectiveReturnTarget(tabId, entry);
   const remainingAllowanceMs = getRemainingAllowanceMs(settings.dailyAllowanceMinutes, usage, now);
 
   return {
     tabId,
     entry,
+    returnTarget,
     session,
     remainingAllowanceMs,
     personalMessage: settings.personalMessage,
@@ -64,12 +110,46 @@ export async function navigateTab(tabId: number | null, url: string): Promise<vo
 export async function takeUserBack(
   tabId: number | null,
   entry: TabReturnEntry | null,
-): Promise<void> {
+): Promise<TakeUserBackResult> {
+  const target = await resolveEffectiveReturnTarget(tabId, entry);
+
   if (tabId !== null) {
     await clearTabDecision(tabId);
     await clearTabReturnEntry(tabId);
   }
-  await navigateTab(tabId, entry?.safeUrl ?? 'chrome://newtab');
+
+  if (!target) {
+    return {
+      returned: false,
+      fallbackMessage:
+        'No previous study tab or page was found. Please switch back to your study tab manually.',
+    };
+  }
+
+  if (target.kind === 'same_tab') {
+    await navigateTab(tabId, target.url);
+    return { returned: true };
+  }
+
+  let safeTab: chrome.tabs.Tab;
+  try {
+    safeTab = await chrome.tabs.get(target.tabId);
+  } catch {
+    await clearLastSafeTargetIfTab(target.tabId);
+    return {
+      returned: false,
+      fallbackMessage:
+        'Your previous study tab was closed. Please switch back to your study tab manually.',
+    };
+  }
+
+  const targetWindowId = safeTab.windowId ?? target.windowId;
+  if (targetWindowId !== undefined && chrome.windows?.update) {
+    await chrome.windows.update(targetWindowId, { focused: true });
+  }
+
+  await chrome.tabs.update(target.tabId, { active: true });
+  return { returned: true };
 }
 
 export async function allowSiteWithDecision(

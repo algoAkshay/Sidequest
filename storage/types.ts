@@ -1,4 +1,5 @@
 import { DEFAULT_ALLOWANCE_MINUTES } from '@/core/duration';
+import type { ReturnTarget } from '@/core/navigation';
 import {
   DEFAULT_DISTRACTION_LIMITS,
   DEFAULT_IDLE_TIMEOUT_MINUTES,
@@ -51,6 +52,7 @@ export const SESSION_STORAGE_KEYS = {
   TAB_DECISIONS: 'dd_tab_decisions',
   TAB_RETURN_URLS: 'dd_tab_return_urls',
   TAB_SAFE_URLS: 'dd_tab_safe_urls',
+  LAST_SAFE_TARGET: 'dd_last_safe_target',
 } as const;
 
 export const SESSION_END_ALARM = 'dd_session_end';
@@ -70,5 +72,6 @@ export interface TabReturnEntry {
   domain: string;
   blockedDomain: string;
   safeUrl: string | null;
+  returnTarget?: ReturnTarget | null;
   sessionId: string;
 }

@@ -1,5 +1,6 @@
 import { findMatchingBlockedDomain } from '@/core/domain';
 import { getRemainingAllowanceMs } from '@/core/leisure';
+import { type ReturnTarget, type SafeTarget, resolveReturnTarget } from '@/core/navigation';
 import {
   DEFAULT_DISTRACTION_THRESHOLDS_MS,
   type DistractionScheduleMs,
@@ -10,19 +11,22 @@ import {
 } from '@/core/rules';
 import { type OpenSegment, type SegmentCategory, extractTrackedDomain } from '@/core/tracking';
 import {
+  clearLastSafeTarget,
   clearTabDecision,
   clearTabReturnEntry,
   getActiveBreak,
   getActiveSession,
+  getLastSafeTarget,
   getLeisureUsage,
   getSessionRuleState,
   getSettings,
   getTabDecision,
-  getTabSafeUrl,
+  getTabSafeTarget,
   saveSessionRuleState,
+  setLastSafeTarget,
   setTabDecision,
   setTabReturnEntry,
-  setTabSafeUrl,
+  setTabSafeTarget,
 } from '@/storage';
 import { db } from '@/storage/db';
 import { endBreak } from '@/storage/sessionLifecycle';
@@ -49,6 +53,52 @@ async function getOrInitRuleState(sessionId: string) {
   const initial = createInitialRuleState(sessionId);
   await saveSessionRuleState(initial);
   return initial;
+}
+
+async function buildVerifiedReturnTarget(tabId: number): Promise<ReturnTarget | null> {
+  const [sameTabSafe, storedLastSafe] = await Promise.all([
+    getTabSafeTarget(tabId),
+    getLastSafeTarget(),
+  ]);
+
+  let validLastSafe = storedLastSafe;
+  if (validLastSafe && validLastSafe.tabId !== tabId && chrome.tabs?.get) {
+    try {
+      await chrome.tabs.get(validLastSafe.tabId);
+    } catch {
+      await clearLastSafeTarget();
+      validLastSafe = null;
+    }
+  }
+
+  return resolveReturnTarget({
+    currentTabId: tabId,
+    sameTabSafe,
+    lastSafeTarget: validLastSafe,
+  });
+}
+
+async function redirectTabToRulePage(params: {
+  tabId: number;
+  rawUrl: string;
+  domain: string;
+  blockedDomain: string;
+  sessionId: string;
+  targetPrefix: string;
+}): Promise<void> {
+  const returnTarget = await buildVerifiedReturnTarget(params.tabId);
+  await setTabReturnEntry(params.tabId, {
+    returnUrl: params.rawUrl,
+    domain: params.domain,
+    blockedDomain: params.blockedDomain,
+    safeUrl: returnTarget?.url ?? null,
+    returnTarget,
+    sessionId: params.sessionId,
+  });
+  await clearTabDecision(params.tabId);
+  await chrome.tabs.update(params.tabId, {
+    url: `${params.targetPrefix}?tabId=${params.tabId}`,
+  });
 }
 
 /**
@@ -119,7 +169,15 @@ export async function resolveTabCategoryAndEnforce(
   const blockedDomain = findMatchingBlockedDomain(domain, settings.blockedSites);
 
   if (!blockedDomain) {
-    await setTabSafeUrl(tab.id, rawUrl);
+    const safeTarget: SafeTarget = {
+      tabId: tab.id,
+      ...(focusedWindow.id !== undefined ? { windowId: focusedWindow.id } : {}),
+      url: rawUrl,
+      domain,
+      updatedAt: now,
+    };
+    await setTabSafeTarget(safeTarget);
+    await setLastSafeTarget(safeTarget);
     await clearTabDecision(tab.id);
     await clearTabReturnEntry(tab.id);
     return { category: 'goal', redirectedToRulePage: false };
@@ -146,35 +204,25 @@ export async function resolveTabCategoryAndEnforce(
     }
 
     // Blocked state reached while tab was on a distraction decision -> redirect to block page
-    const safeUrl = await getTabSafeUrl(tab.id);
-    await setTabReturnEntry(tab.id, {
-      returnUrl: rawUrl,
+    await redirectTabToRulePage({
+      tabId: tab.id,
+      rawUrl,
       domain,
       blockedDomain,
-      safeUrl,
       sessionId: activeSession.id,
-    });
-    await clearTabDecision(tab.id);
-    await chrome.tabs.update(tab.id, {
-      url: `${blockPrefix}?tabId=${tab.id}`,
+      targetPrefix: blockPrefix,
     });
     return { category: 'goal', redirectedToRulePage: true };
   }
 
   // No valid decision for this tab + listed site -> open prompt or block page
-  await clearTabDecision(tab.id);
-  const safeUrl = await getTabSafeUrl(tab.id);
-  await setTabReturnEntry(tab.id, {
-    returnUrl: rawUrl,
+  await redirectTabToRulePage({
+    tabId: tab.id,
+    rawUrl,
     domain,
     blockedDomain,
-    safeUrl,
     sessionId: activeSession.id,
-  });
-
-  const targetPage = ruleState.blocked ? blockPrefix : promptPrefix;
-  await chrome.tabs.update(tab.id, {
-    url: `${targetPage}?tabId=${tab.id}`,
+    targetPrefix: ruleState.blocked ? blockPrefix : promptPrefix,
   });
 
   return { category: 'goal', redirectedToRulePage: true };

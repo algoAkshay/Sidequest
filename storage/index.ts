@@ -10,6 +10,7 @@ import {
   normalizeLeisureUsage,
 } from '@/core/leisure';
 import type { GoalItem } from '@/core/goals';
+import type { SafeTarget } from '@/core/navigation';
 import {
   DEFAULT_DISTRACTION_LIMITS,
   DEFAULT_IDLE_TIMEOUT_MINUTES,
@@ -22,6 +23,7 @@ import {
 import type { ActiveBreak, SessionRuleState } from '@/core/rules';
 import type { ScheduleItem } from '@/core/schedules';
 import type { ActiveSession } from '@/core/session';
+import { extractTrackedDomain } from '@/core/tracking';
 import type { OpenSegment } from '@/core/tracking';
 import {
   DEFAULT_MOTIVATION,
@@ -424,22 +426,64 @@ export async function clearAllTabReturnEntries(): Promise<void> {
   await chrome.storage.session.remove(SESSION_STORAGE_KEYS.TAB_RETURN_URLS);
 }
 
-export async function getTabSafeUrl(tabId: number): Promise<string | null> {
-  const map = await getSessionRecordMap<string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
-  return map[String(tabId)] ?? null;
+export async function getTabSafeTarget(tabId: number): Promise<SafeTarget | null> {
+  const map = await getSessionRecordMap<SafeTarget | string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+  const raw = map[String(tabId)];
+  if (!raw) {
+    return null;
+  }
+
+  if (typeof raw === 'string') {
+    const domain = extractTrackedDomain(raw);
+    if (!domain) return null;
+    return {
+      tabId,
+      url: raw,
+      domain,
+      updatedAt: 0,
+    };
+  }
+
+  return raw;
 }
 
-export async function setTabSafeUrl(tabId: number, url: string): Promise<void> {
-  const map = await getSessionRecordMap<string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
-  map[String(tabId)] = url;
+export async function setTabSafeTarget(target: SafeTarget): Promise<void> {
+  const map = await getSessionRecordMap<SafeTarget | string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+  map[String(target.tabId)] = target;
   await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_SAFE_URLS]: map });
 }
 
-export async function clearTabSafeUrl(tabId: number): Promise<void> {
-  const map = await getSessionRecordMap<string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+export async function clearTabSafeTarget(tabId: number): Promise<void> {
+  const map = await getSessionRecordMap<SafeTarget | string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
   if (String(tabId) in map) {
     delete map[String(tabId)];
     await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_SAFE_URLS]: map });
+  }
+}
+
+export async function getLastSafeTarget(): Promise<SafeTarget | null> {
+  const result = await chrome.storage.session.get(SESSION_STORAGE_KEYS.LAST_SAFE_TARGET);
+  const raw = result[SESSION_STORAGE_KEYS.LAST_SAFE_TARGET];
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  return raw as SafeTarget;
+}
+
+export async function setLastSafeTarget(target: SafeTarget): Promise<void> {
+  await chrome.storage.session.set({
+    [SESSION_STORAGE_KEYS.LAST_SAFE_TARGET]: target,
+  });
+}
+
+export async function clearLastSafeTarget(): Promise<void> {
+  await chrome.storage.session.remove(SESSION_STORAGE_KEYS.LAST_SAFE_TARGET);
+}
+
+export async function clearLastSafeTargetIfTab(tabId: number): Promise<void> {
+  const current = await getLastSafeTarget();
+  if (current && current.tabId === tabId) {
+    await clearLastSafeTarget();
   }
 }
 
