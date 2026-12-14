@@ -7,8 +7,16 @@ import {
   pauseSession,
   resumeSession,
 } from '@/core/session';
-import { clearActiveSession, getActiveSession, saveActiveSession } from './index';
-import { SESSION_END_ALARM } from './types';
+import { STALE_HEARTBEAT_THRESHOLD_MS, closeOpenSegment } from '@/core/tracking';
+import { db } from './db';
+import {
+  clearActiveSession,
+  clearOpenSegment,
+  getActiveSession,
+  getOpenSegment,
+  saveActiveSession,
+} from './index';
+import { HEARTBEAT_ALARM, SESSION_END_ALARM } from './types';
 
 async function scheduleSessionAlarm(endTimeMs: number): Promise<void> {
   await chrome.alarms.clear(SESSION_END_ALARM);
@@ -19,8 +27,26 @@ async function clearSessionAlarm(): Promise<void> {
   await chrome.alarms.clear(SESSION_END_ALARM);
 }
 
+async function closeAndPersistOpenSegment(endAtMs: number, now: number): Promise<void> {
+  const open = await getOpenSegment();
+  if (!open) {
+    return;
+  }
+
+  const effectiveEnd =
+    now - open.lastHeartbeat > STALE_HEARTBEAT_THRESHOLD_MS
+      ? Math.max(open.start, open.lastHeartbeat)
+      : Math.max(open.start, endAtMs);
+
+  const closed = closeOpenSegment(open, effectiveEnd, () => crypto.randomUUID());
+  if (closed.length > 0) {
+    await db.segments.bulkPut(closed);
+  }
+  await clearOpenSegment();
+}
+
 /**
- * Ends the active session, clears storage and alarm state, and produces the finished record.
+ * Ends the active session, closes any open segment, clears storage/alarms, and saves the session.
  */
 export async function endSession(options?: {
   completed?: boolean;
@@ -29,14 +55,18 @@ export async function endSession(options?: {
   const session = await getActiveSession();
   if (!session) {
     await clearSessionAlarm();
+    await chrome.alarms.clear(HEARTBEAT_ALARM);
     return null;
   }
 
   const now = options?.now ?? Date.now();
   const finished = finishSession(session, now, options?.completed);
 
+  await closeAndPersistOpenSegment(finished.end, now);
+  await db.sessions.put(finished);
   await clearActiveSession();
   await clearSessionAlarm();
+  await chrome.alarms.clear(HEARTBEAT_ALARM);
 
   return finished;
 }
@@ -92,7 +122,7 @@ export async function startNewSession(
 }
 
 /**
- * Pauses the running session, freezes remaining time, and clears the completion alarm.
+ * Pauses the running session, freezes remaining time, closes the open segment, and clears alarms.
  */
 export async function pauseActiveSession(now = Date.now()): Promise<{
   session: ActiveSession | null;
@@ -108,9 +138,12 @@ export async function pauseActiveSession(now = Date.now()): Promise<{
     return { session: null, finished };
   }
 
+  await closeAndPersistOpenSegment(now, now);
+
   const paused = pauseSession(session, now);
   await saveActiveSession(paused);
   await clearSessionAlarm();
+  await chrome.alarms.clear(HEARTBEAT_ALARM);
 
   return { session: paused, finished: null };
 }

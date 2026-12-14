@@ -9,6 +9,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['core/**/*.test.ts'],
+    include: ['core/**/*.test.ts', 'storage/**/*.test.ts'],
   },
 });

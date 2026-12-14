@@ -10,6 +10,7 @@ import {
   normalizeLeisureUsage,
 } from '@/core/leisure';
 import type { ActiveSession } from '@/core/session';
+import type { OpenSegment } from '@/core/tracking';
 import { DEFAULT_SETTINGS, STORAGE_KEYS, type Settings } from './types';
 
 function sanitizeSettings(raw: unknown): Settings {
@@ -79,6 +80,34 @@ export async function saveActiveSession(session: ActiveSession): Promise<void> {
  */
 export async function clearActiveSession(): Promise<void> {
   await chrome.storage.local.remove(STORAGE_KEYS.ACTIVE_SESSION);
+}
+
+/**
+ * Reads the currently persisted open tracking segment, or null if none is open.
+ */
+export async function getOpenSegment(): Promise<OpenSegment | null> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.OPEN_SEGMENT);
+  const raw = result[STORAGE_KEYS.OPEN_SEGMENT];
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  return raw as OpenSegment;
+}
+
+/**
+ * Persists the currently open tracking segment to chrome.storage.local.
+ */
+export async function saveOpenSegment(segment: OpenSegment): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.OPEN_SEGMENT]: segment,
+  });
+}
+
+/**
+ * Removes the persisted open tracking segment from chrome.storage.local.
+ */
+export async function clearOpenSegment(): Promise<void> {
+  await chrome.storage.local.remove(STORAGE_KEYS.OPEN_SEGMENT);
 }
 
 /**
