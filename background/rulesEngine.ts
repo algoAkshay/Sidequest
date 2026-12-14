@@ -40,6 +40,11 @@ import {
 import { db } from '@/storage/db';
 import { endBreak } from '@/storage/sessionLifecycle';
 import { DISTRACTION_THRESHOLD_ALARM } from '@/storage/types';
+import {
+  type ActiveDistractingTabTarget,
+  buildDistractionWarningToastCopy,
+  injectWarningToastInTab,
+} from './toastInjector';
 
 async function getNotificationPermissionLevel(): Promise<'granted' | 'denied' | 'unknown'> {
   if (!chrome.notifications?.getPermissionLevel) {
@@ -228,15 +233,17 @@ async function redirectTabToRulePage(params: {
  * Checks whether the current active tab in the focused window should be prompted or blocked,
  * and returns the segment category ('goal' | 'leisure' | 'distraction') for tracking.
  */
-export async function resolveTabCategoryAndEnforce(
-  now = Date.now(),
-): Promise<{ category: SegmentCategory; redirectedToRulePage: boolean }> {
+export async function resolveTabCategoryAndEnforce(now = Date.now()): Promise<{
+  category: SegmentCategory;
+  redirectedToRulePage: boolean;
+  activeDistractingTab: ActiveDistractingTabTarget | null;
+}> {
   const activeSession = await getActiveSession();
   if (!activeSession) {
     await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
     await clearActiveWarningNotice();
     await clearWarningBadge();
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   let activeBreak = await getActiveBreak();
@@ -266,28 +273,28 @@ export async function resolveTabCategoryAndEnforce(
     focusedWindow.state === 'minimized' ||
     focusedWindow.id === undefined
   ) {
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   const [tab] = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
   if (!tab || tab.id === undefined) {
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   const rawUrl = tab.pendingUrl || tab.url;
   if (!rawUrl) {
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   const promptPrefix = chrome.runtime.getURL('/prompt.html');
   const blockPrefix = chrome.runtime.getURL('/block.html');
   if (rawUrl.startsWith(promptPrefix) || rawUrl.startsWith(blockPrefix)) {
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   const domain = extractTrackedDomain(rawUrl);
   if (!domain) {
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   const settings = await getSettings();
@@ -308,7 +315,7 @@ export async function resolveTabCategoryAndEnforce(
     await clearTabDecision(tab.id);
     await clearTabReturnEntry(tab.id);
     await clearWarningBadge();
-    return { category: 'goal', redirectedToRulePage: false };
+    return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   // Capture the prior legitimate URL if the tab is mid-navigation (tab.pendingUrl -> blocked)
@@ -336,7 +343,7 @@ export async function resolveTabCategoryAndEnforce(
   }
 
   if (activeBreak && now < activeBreak.endTime) {
-    return { category: 'leisure', redirectedToRulePage: false };
+    return { category: 'leisure', redirectedToRulePage: false, activeDistractingTab: null };
   }
 
   const ruleState = await getOrInitRuleState(activeSession.id);
@@ -348,11 +355,20 @@ export async function resolveTabCategoryAndEnforce(
     decision.blockedDomain === blockedDomain
   ) {
     if (decision.decision === 'goal') {
-      return { category: 'goal', redirectedToRulePage: false };
+      return { category: 'goal', redirectedToRulePage: false, activeDistractingTab: null };
     }
 
     if (!ruleState.blocked) {
-      return { category: 'distraction', redirectedToRulePage: false };
+      return {
+        category: 'distraction',
+        redirectedToRulePage: false,
+        activeDistractingTab: {
+          tabId: tab.id,
+          url: rawUrl,
+          domain,
+          blockedDomain,
+        },
+      };
     }
 
     // Blocked state reached while tab was on a distraction decision -> redirect to block page
@@ -365,7 +381,7 @@ export async function resolveTabCategoryAndEnforce(
       sessionId: activeSession.id,
       targetPrefix: blockPrefix,
     });
-    return { category: 'goal', redirectedToRulePage: true };
+    return { category: 'goal', redirectedToRulePage: true, activeDistractingTab: null };
   }
 
   // No valid decision for this tab + listed site -> open prompt or block page
@@ -379,7 +395,7 @@ export async function resolveTabCategoryAndEnforce(
     targetPrefix: ruleState.blocked ? blockPrefix : promptPrefix,
   });
 
-  return { category: 'goal', redirectedToRulePage: true };
+  return { category: 'goal', redirectedToRulePage: true, activeDistractingTab: null };
 }
 
 /**
@@ -391,6 +407,7 @@ export async function syncDistractionClock(
   openSegment: OpenSegment | null,
   now = Date.now(),
   thresholds: DistractionThresholdsMs | DistractionScheduleMs = DEFAULT_DISTRACTION_THRESHOLDS_MS,
+  activeDistractingTab: ActiveDistractingTabTarget | null = null,
 ): Promise<{ triggeredBlock: boolean }> {
   const ruleState = await getOrInitRuleState(sessionId);
 
@@ -431,26 +448,46 @@ export async function syncDistractionClock(
 
   if (evalResult.triggeredWarningMs !== null) {
     const warnMins = Math.round(evalResult.triggeredWarningMs / 60_000);
-    const unit = warnMins === 1 ? 'minute' : 'minutes';
+    const orderedWarnings =
+      'warningMs' in thresholds
+        ? [...thresholds.warningMs].sort((a, b) => a - b)
+        : [thresholds.reminder1Ms, thresholds.reminder2Ms].sort((a, b) => a - b);
+    const warningIndex = Math.max(0, orderedWarnings.indexOf(evalResult.triggeredWarningMs));
+    const copy = buildDistractionWarningToastCopy({
+      warningMinutes: warnMins,
+      blockMinutes: blockMins,
+      warningIndex,
+      domain: activeDistractingTab?.domain,
+    });
+
     await db.events.put({
       id: crypto.randomUUID(),
       sessionId,
       type: 'reminder',
       time: now,
     });
-    const delivered = await notifyUser(
-      `dd-reminder-${warnMins}`,
-      `${warnMins} ${unit} on distracting sites`,
-      `Reminder: listed sites will be blocked at ${blockMins} minutes.`,
-      { requireInteraction: true },
-    );
+
+    const toastInjected = await injectWarningToastInTab(activeDistractingTab, {
+      toastId: `sq-warn-${sessionId}-${warnMins}`,
+      title: copy.title,
+      message: copy.message,
+      badgeText: copy.badgeText,
+      durationMs: 7000,
+    });
+
+    const systemNotified = toastInjected
+      ? false
+      : await notifyUser(`dd-reminder-${warnMins}`, copy.title, copy.message, {
+          requireInteraction: true,
+        });
+
     await setWarningBadge(warnMins, blockMins);
     await setActiveWarningNotice({
       sessionId,
       warningMinutes: warnMins,
       blockMinutes: blockMins,
       triggeredAt: now,
-      notificationDelivered: delivered,
+      notificationDelivered: toastInjected || systemNotified,
     });
   }
 

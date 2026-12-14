@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveTabCategoryAndEnforce, syncDistractionClock } from '@/background/rulesEngine';
+import { showSidequestInPageToast } from '@/background/toastInjector';
 import { syncTracking } from '@/background/tracker';
 import { formatBackButtonLabel } from '@/core/navigation';
 import { getEffectiveDistractionScheduleMs } from '@/core/rules';
@@ -22,6 +23,7 @@ function createNavigationChromeMock() {
   const sessionStore: Record<string, unknown> = {};
   const alarms = new Map<string, chrome.alarms.Alarm>();
   const tabsById = new Map<number, chrome.tabs.Tab>();
+  const grantedOrigins = new Set<string>();
   let activeWindow: chrome.windows.Window = {
     id: 1,
     focused: true,
@@ -113,9 +115,42 @@ function createNavigationChromeMock() {
         tabsById.set(tabId, next);
         return next;
       }),
+      getCurrent: vi.fn(async () => tabsById.get(activeTabId)),
     },
     runtime: {
       getURL: vi.fn((path: string) => `chrome-extension://test-ext-id${path}`),
+    },
+    permissions: {
+      contains: vi.fn(async ({ origins }: { origins?: string[] }) => {
+        if (!origins || origins.length === 0) return false;
+        return origins.some((origin) => {
+          if (grantedOrigins.has(origin)) return true;
+          try {
+            const url = new URL(origin.replace('/*', '/'));
+            const host = url.hostname.replace(/^\*\./, '');
+            return (
+              grantedOrigins.has(`${url.protocol}//${host}/*`) ||
+              Array.from(grantedOrigins).some((g) => {
+                const gHost = g.replace(/^https?:\/\/(\*\.)?/, '').replace(/\/\*$/, '');
+                return gHost && (host === gHost || host.endsWith(`.${gHost}`));
+              })
+            );
+          } catch {
+            return false;
+          }
+        });
+      }),
+      request: vi.fn(async ({ origins }: { origins?: string[] }) => {
+        for (const o of origins ?? []) grantedOrigins.add(o);
+        return true;
+      }),
+      remove: vi.fn(async ({ origins }: { origins?: string[] }) => {
+        for (const o of origins ?? []) grantedOrigins.delete(o);
+        return true;
+      }),
+    },
+    scripting: {
+      executeScript: vi.fn(async () => []),
     },
     notifications: {
       create: vi.fn(),
@@ -156,6 +191,7 @@ function createNavigationChromeMock() {
     sessionStore,
     alarms,
     tabsById,
+    grantedOrigins,
     setActiveTab,
   };
 }
@@ -381,7 +417,8 @@ describe('Return to my goal navigation flows', () => {
     expect(env.chromeMock.notifications.create).toHaveBeenLastCalledWith(
       expect.stringContaining('dd-reminder-1'),
       expect.objectContaining({
-        title: '1 minute on distracting sites',
+        title: 'Time check (1m)',
+        message: "Your time is ticking! You've spent 1 minute here. Get back to your work.",
         priority: 2,
         requireInteraction: true,
       }),
@@ -407,7 +444,7 @@ describe('Return to my goal navigation flows', () => {
     expect(env.chromeMock.notifications.create).toHaveBeenLastCalledWith(
       expect.stringContaining('dd-reminder-2'),
       expect.objectContaining({
-        title: '2 minutes on distracting sites',
+        title: 'Heads up (2m on reddit.com)',
         priority: 2,
         requireInteraction: true,
       }),
@@ -547,5 +584,339 @@ describe('Return to my goal navigation flows', () => {
     );
     expect(syncDistractionClock).toBeTypeOf('function');
     expect(schedule.blockMs).toBe(180_000);
+  });
+
+  it('delivers 1st and 2nd warnings as small in-page top-right toasts across distracting sites without interrupting browsing', async () => {
+    let currentNow = new Date(2026, 11, 14, 17, 0, 0).getTime();
+    const t0 = currentNow;
+    vi.spyOn(Date, 'now').mockImplementation(() => currentNow);
+
+    // Grant narrow optional host permission ONLY for reddit.com and youtube.com
+    env.grantedOrigins.add('https://reddit.com/*');
+    env.grantedOrigins.add('https://youtube.com/*');
+
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['reddit.com', 'youtube.com'],
+      distractionLimits: { preset: 'custom', warningMinutes: [1, 2], blockMinutes: 3 },
+    });
+    await startNewSession('dsa', 25, t0);
+
+    // Start on LeetCode in Tab 10
+    const leetcodeUrl = 'https://leetcode.com/problems/two-sum/';
+    env.setActiveTab({ id: 10, windowId: 1, url: leetcodeUrl });
+    await syncTracking();
+
+    // Navigate to Reddit -> allow unplanned distraction
+    currentNow = t0 + 1000;
+    env.setActiveTab({ id: 10, windowId: 1, url: 'https://www.reddit.com/' });
+    await syncTracking();
+    const promptEntry = await getTabReturnEntry(10);
+    await allowSiteWithDecision(10, promptEntry!, 'distraction');
+    env.setActiveTab({ id: 10, windowId: 1, url: 'https://www.reddit.com/' });
+    await syncTracking();
+
+    // At 1m (t0 + 61_000): First warning must inject lightweight top-right toast via chrome.scripting
+    // without calling chrome.notifications.create or opening a full-page warning redirect
+    currentNow = t0 + 61_000;
+    env.chromeMock.tabs.update.mockClear();
+    await syncTracking();
+    expect(env.chromeMock.scripting.executeScript).toHaveBeenCalledTimes(1);
+    expect(env.chromeMock.scripting.executeScript).toHaveBeenLastCalledWith({
+      target: { tabId: 10 },
+      func: showSidequestInPageToast,
+      args: [
+        expect.objectContaining({
+          badgeText: '1m / 3m',
+          title: 'Time check (1m)',
+          message: expect.stringContaining(
+            "Your time is ticking! You've spent 1 minute here. Get back to your work.",
+          ),
+        }),
+      ],
+    });
+    expect(env.chromeMock.notifications.create).not.toHaveBeenCalled();
+    expect(env.chromeMock.tabs.update).not.toHaveBeenCalled();
+
+    // User continues browsing and switches to a second distracting site (YouTube in Tab 11)
+    // Switching distracting sites must NOT reset accumulated distraction time or warning thresholds
+    currentNow = t0 + 80_000;
+    env.setActiveTab({ id: 11, windowId: 1, url: 'https://www.youtube.com/watch?v=123' });
+    await syncTracking();
+    const ytPrompt = await getTabReturnEntry(11);
+    await allowSiteWithDecision(11, ytPrompt!, 'distraction');
+    env.setActiveTab({ id: 11, windowId: 1, url: 'https://www.youtube.com/watch?v=123' });
+    await syncTracking();
+
+    // At 2m total distraction (t0 + 121_000): Second warning injects into active YouTube Tab 11
+    currentNow = t0 + 121_000;
+    env.chromeMock.tabs.update.mockClear();
+    await syncTracking();
+    expect(env.chromeMock.scripting.executeScript).toHaveBeenCalledTimes(2);
+    expect(env.chromeMock.scripting.executeScript).toHaveBeenLastCalledWith({
+      target: { tabId: 11 },
+      func: showSidequestInPageToast,
+      args: [
+        expect.objectContaining({
+          badgeText: '2m / 3m',
+          message: expect.stringContaining('1 minute left before block at 3m'),
+        }),
+      ],
+    });
+    expect(env.chromeMock.tabs.update).not.toHaveBeenCalled();
+
+    // Only the final threshold (3m = t0 + 181_000) triggers the full-page block screen
+    currentNow = t0 + 181_000;
+    await syncTracking();
+    expect(env.chromeMock.tabs.update).toHaveBeenCalledWith(11, {
+      url: 'chrome-extension://test-ext-id/block.html?tabId=11',
+    });
+  });
+
+  it('restores Back to LeetCode after block-page refresh, component remount, SW restart, and across multiple blocked tabs', async () => {
+    let currentNow = new Date(2026, 11, 14, 18, 0, 0).getTime();
+    const t0 = currentNow;
+    vi.spyOn(Date, 'now').mockImplementation(() => currentNow);
+
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['reddit.com', 'youtube.com'],
+      distractionLimits: { preset: 'custom', warningMinutes: [1, 2], blockMinutes: 3 },
+    });
+    await startNewSession('dsa', 25, t0);
+
+    const leetcodeUrl = 'https://leetcode.com/problems/merge-intervals/';
+    const githubUrl = 'https://github.com/algoAkshay/Sidequest';
+
+    // Tab 10: LeetCode -> Reddit (distraction)
+    env.setActiveTab({ id: 10, windowId: 1, url: leetcodeUrl });
+    await syncTracking();
+    currentNow = t0 + 1000;
+    env.setActiveTab({ id: 10, windowId: 1, url: 'https://www.reddit.com/' });
+    await syncTracking();
+    const redditPrompt = await getTabReturnEntry(10);
+    await allowSiteWithDecision(10, redditPrompt!, 'distraction');
+    env.setActiveTab({ id: 10, windowId: 1, url: 'https://www.reddit.com/' });
+    await syncTracking();
+
+    // Spend 2 minutes on Reddit, then Tab 11: GitHub -> YouTube (distraction)
+    currentNow = t0 + 121_000;
+    await syncTracking();
+
+    env.setActiveTab({ id: 11, windowId: 1, url: githubUrl });
+    await syncTracking();
+    currentNow = t0 + 122_000;
+    env.setActiveTab({ id: 11, windowId: 1, url: 'https://www.youtube.com/' });
+    await syncTracking();
+    const ytPrompt = await getTabReturnEntry(11);
+    await allowSiteWithDecision(11, ytPrompt!, 'distraction');
+    env.setActiveTab({ id: 11, windowId: 1, url: 'https://www.youtube.com/' });
+    await syncTracking();
+
+    // Hit 3 minutes -> Tab 11 is blocked first, then switching to Tab 10 blocks Tab 10 too
+    currentNow = t0 + 182_000;
+    await syncTracking();
+    env.setActiveTab({
+      id: 11,
+      windowId: 1,
+      url: 'chrome-extension://test-ext-id/block.html?tabId=11',
+    });
+
+    env.setActiveTab({ id: 10, windowId: 1, url: 'https://www.reddit.com/' });
+    await syncTracking();
+    env.setActiveTab({
+      id: 10,
+      windowId: 1,
+      url: 'chrome-extension://test-ext-id/block.html?tabId=10',
+    });
+
+    // Simulate page refresh / tabs.onUpdated reload on block.html + component remount
+    await syncTracking();
+    vi.stubGlobal('window', { location: { search: '?tabId=10' } });
+    const ctxTab10FirstLoad = await loadRulePageContext();
+    expect(formatBackButtonLabel(ctxTab10FirstLoad.returnTarget)).toBe('Back to LeetCode');
+    expect(ctxTab10FirstLoad.returnTarget?.url).toBe(leetcodeUrl);
+
+    // Reload Tab 10 again (even with stripped query string!) & after service worker restart
+    vi.resetModules();
+    const freshTracker = await import('@/background/tracker');
+    const freshActions = await import('@/ui/lib/rulePageActions');
+    env.setActiveTab({ id: 10, windowId: 1, url: 'chrome-extension://test-ext-id/block.html' });
+    await freshTracker.syncTracking();
+
+    vi.stubGlobal('window', { location: { search: '' } });
+    const ctxTab10AfterRefresh = await freshActions.loadRulePageContext();
+    expect(ctxTab10AfterRefresh.tabId).toBe(10);
+    expect(formatBackButtonLabel(ctxTab10AfterRefresh.returnTarget)).toBe('Back to LeetCode');
+    expect(ctxTab10AfterRefresh.returnTarget).toEqual({
+      kind: 'same_tab',
+      tabId: 10,
+      url: leetcodeUrl,
+      domain: 'leetcode.com',
+      label: 'LeetCode',
+    });
+
+    // Verify Tab 11 independently restores Back to GitHub after refresh too
+    env.setActiveTab({
+      id: 11,
+      windowId: 1,
+      url: 'chrome-extension://test-ext-id/block.html?tabId=11',
+    });
+    vi.stubGlobal('window', { location: { search: '?tabId=11' } });
+    const ctxTab11AfterRefresh = await freshActions.loadRulePageContext();
+    expect(formatBackButtonLabel(ctxTab11AfterRefresh.returnTarget)).toBe('Back to GitHub');
+    expect(ctxTab11AfterRefresh.returnTarget?.url).toBe(githubUrl);
+
+    // Verify clicking Back to LeetCode on Tab 10 still works after refresh
+    env.setActiveTab({
+      id: 10,
+      windowId: 1,
+      url: 'chrome-extension://test-ext-id/block.html?tabId=10',
+    });
+    env.chromeMock.tabs.update.mockClear();
+    const backRes = await freshActions.takeUserBack(10, ctxTab10AfterRefresh.entry);
+    expect(backRes).toEqual({ returned: true });
+    expect(env.chromeMock.tabs.update).toHaveBeenCalledWith(10, { url: leetcodeUrl });
+  });
+
+  it('renders in-page warning toast at top-right without stealing focus, supports dismiss and auto-hide', () => {
+    interface MockEl {
+      id: string;
+      tagName: string;
+      dataset: Record<string, string>;
+      style: { cssText: string };
+      textContent: string;
+      className: string;
+      type?: string;
+      attributes: Record<string, string>;
+      children: MockEl[];
+      listeners: Record<string, Array<(ev: { stopPropagation: () => void }) => void>>;
+      isConnected: boolean;
+      shadowChildren: MockEl[];
+      focus: ReturnType<typeof vi.fn>;
+      attachShadow: (opts: { mode: string }) => { append: (...nodes: MockEl[]) => void };
+      setAttribute: (k: string, v: string) => void;
+      removeAttribute: (k: string) => void;
+      append: (...nodes: MockEl[]) => void;
+      appendChild: (node: MockEl) => MockEl;
+      addEventListener: (type: string, fn: (ev: { stopPropagation: () => void }) => void) => void;
+      remove: () => void;
+    }
+
+    const focusSpy = vi.fn();
+    const makeEl = (tag: string): MockEl => {
+      const el: MockEl = {
+        id: '',
+        tagName: tag,
+        dataset: {},
+        style: { cssText: '' },
+        textContent: '',
+        className: '',
+        attributes: {},
+        children: [],
+        listeners: {},
+        isConnected: true,
+        shadowChildren: [],
+        focus: focusSpy,
+        attachShadow() {
+          return {
+            append: (...nodes: MockEl[]) => {
+              el.shadowChildren.push(...nodes);
+            },
+          };
+        },
+        setAttribute(k, v) {
+          el.attributes[k] = v;
+        },
+        removeAttribute(k) {
+          delete el.attributes[k];
+        },
+        append(...nodes: MockEl[]) {
+          el.children.push(...nodes);
+        },
+        appendChild(node: MockEl) {
+          el.children.push(node);
+          return node;
+        },
+        addEventListener(type, fn) {
+          el.listeners[type] ??= [];
+          el.listeners[type]!.push(fn);
+        },
+        remove() {
+          el.isConnected = false;
+          const idx = body.children.indexOf(el);
+          if (idx >= 0) body.children.splice(idx, 1);
+        },
+      };
+      return el;
+    };
+
+    const body = makeEl('body');
+    const scheduledTimeouts = new Map<number, { fn: () => void; delay: number }>();
+    let nextTimerId = 1;
+
+    vi.stubGlobal('document', {
+      body,
+      documentElement: body,
+      getElementById: (id: string) => body.children.find((c) => c.id === id) ?? null,
+      createElement: (tag: string) => makeEl(tag),
+    });
+    vi.stubGlobal('window', {
+      requestAnimationFrame: (cb: () => void) => {
+        cb();
+        return 1;
+      },
+      setTimeout: (fn: () => void, delay: number) => {
+        const id = nextTimerId++;
+        scheduledTimeouts.set(id, { fn, delay });
+        return id;
+      },
+      clearTimeout: (id: number) => {
+        scheduledTimeouts.delete(id);
+      },
+    });
+
+    showSidequestInPageToast({
+      toastId: 'sq-1',
+      title: 'Time check (1m)',
+      message: "Your time is ticking! You've spent 1 minute here. Get back to your work.",
+      badgeText: '1m / 3m',
+      durationMs: 7000,
+    });
+
+    const host = body.children.find((c) => c.id === 'sidequest-warning-toast-host');
+    expect(host).toBeDefined();
+    expect(host?.style.cssText).toContain('position:fixed');
+    expect(host?.style.cssText).toContain('top:16px');
+    expect(host?.style.cssText).toContain('right:16px');
+    expect(host?.style.cssText).toContain('pointer-events:none');
+    expect(focusSpy).not.toHaveBeenCalled();
+
+    // Auto-dismiss timeout scheduled at 7000ms and cleans up host cleanly
+    const autoHideTimer = Array.from(scheduledTimeouts.values()).find((t) => t.delay === 7000);
+    expect(autoHideTimer).toBeDefined();
+    autoHideTimer!.fn();
+    const fadeTimer = Array.from(scheduledTimeouts.values()).find((t) => t.delay === 200);
+    expect(fadeTimer).toBeDefined();
+    fadeTimer!.fn();
+    expect(body.children.find((c) => c.id === 'sidequest-warning-toast-host')).toBeUndefined();
+
+    // Also test manual dismiss button click
+    scheduledTimeouts.clear();
+    showSidequestInPageToast({
+      toastId: 'sq-2',
+      title: 'Heads up (2m)',
+      message: 'Second warning',
+      badgeText: '2m / 3m',
+      durationMs: 7000,
+    });
+    const host2 = body.children.find((c) => c.id === 'sidequest-warning-toast-host');
+    const card2 = host2?.shadowChildren[1];
+    const closeBtn = card2?.children[0]?.children[1];
+    closeBtn?.listeners.click?.[0]?.({ stopPropagation: vi.fn() });
+    const closeFadeTimer = Array.from(scheduledTimeouts.values()).find((t) => t.delay === 200);
+    closeFadeTimer?.fn();
+    expect(body.children.find((c) => c.id === 'sidequest-warning-toast-host')).toBeUndefined();
+    expect(focusSpy).not.toHaveBeenCalled();
   });
 });

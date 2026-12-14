@@ -1,7 +1,8 @@
 import { ArrowLeft, Coffee, ShieldAlert, Target } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { formatDurationHMS } from '@/core/duration';
 import { formatBackButtonLabel } from '@/core/navigation';
+import { SESSION_STORAGE_KEYS, STORAGE_KEYS } from '@/storage/types';
 import {
   type RulePageContext,
   allowSiteWithDecision,
@@ -24,15 +25,48 @@ export function BlockApp() {
   const [returnFallback, setReturnFallback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    void loadRulePageContext().then((loaded) => {
-      setContext(loaded);
-      const maxWholeMinutes = Math.max(1, Math.floor(loaded.remainingAllowanceMs / 60_000));
-      if (loaded.remainingAllowanceMs > 0 && maxWholeMinutes < 5) {
-        setBreakMinutes(String(maxWholeMinutes));
-      }
-    });
+  const refreshContext = useCallback(async () => {
+    const loaded = await loadRulePageContext();
+    setContext(loaded);
+    const maxWholeMinutes = Math.max(1, Math.floor(loaded.remainingAllowanceMs / 60_000));
+    if (loaded.remainingAllowanceMs > 0 && maxWholeMinutes < 5) {
+      setBreakMinutes(String(maxWholeMinutes));
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshContext();
+
+    if (!chrome.storage?.onChanged) {
+      return;
+    }
+
+    const sessionWatched = new Set<string>([
+      SESSION_STORAGE_KEYS.TAB_RETURN_URLS,
+      SESSION_STORAGE_KEYS.TAB_SAFE_URLS,
+      SESSION_STORAGE_KEYS.LAST_SAFE_TARGET,
+    ]);
+    const localWatched = new Set<string>([
+      STORAGE_KEYS.ACTIVE_SESSION,
+      STORAGE_KEYS.SETTINGS,
+      STORAGE_KEYS.ACTIVE_BREAK,
+    ]);
+
+    const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+      const keys = Object.keys(changes);
+      if (
+        (areaName === 'session' && keys.some((k) => sessionWatched.has(k))) ||
+        (areaName === 'local' && keys.some((k) => localWatched.has(k)))
+      ) {
+        void refreshContext();
+      }
+    };
+
+    chrome.storage.onChanged.addListener(listener);
+    return () => {
+      chrome.storage.onChanged.removeListener(listener);
+    };
+  }, [refreshContext]);
 
   if (!context) {
     return (

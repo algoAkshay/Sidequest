@@ -14,6 +14,7 @@ import {
   clearTabSafeTarget,
   getActiveSession,
   getSettings,
+  migrateTabNavigationState,
   pruneBlockedSafeTargets,
 } from '@/storage';
 import { checkExpiredSession, endBreak, endSession } from '@/storage/sessionLifecycle';
@@ -73,6 +74,13 @@ export default defineBackground(() => {
       await clearTabReturnEntry(tabId);
       await clearTabSafeTarget(tabId);
       await clearLastSafeTargetIfTab(tabId);
+      await syncTracking();
+    })();
+  });
+
+  chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+    void (async () => {
+      await migrateTabNavigationState(removedTabId, addedTabId);
       await syncTracking();
     })();
   });

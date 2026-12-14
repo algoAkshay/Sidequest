@@ -453,6 +453,9 @@ export async function getTabSafeTarget(tabId: number): Promise<SafeTarget | null
 }
 
 export async function setTabSafeTarget(target: SafeTarget): Promise<void> {
+  if (!isValidSafeTarget(target, [])) {
+    return;
+  }
   const map = await getSessionRecordMap<SafeTarget | string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
   map[String(target.tabId)] = target;
   await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_SAFE_URLS]: map });
@@ -476,6 +479,9 @@ export async function getLastSafeTarget(): Promise<SafeTarget | null> {
 }
 
 export async function setLastSafeTarget(target: SafeTarget): Promise<void> {
+  if (!isValidSafeTarget(target, [])) {
+    return;
+  }
   await chrome.storage.session.set({
     [SESSION_STORAGE_KEYS.LAST_SAFE_TARGET]: target,
   });
@@ -489,6 +495,45 @@ export async function clearLastSafeTargetIfTab(tabId: number): Promise<void> {
   const current = await getLastSafeTarget();
   if (current && current.tabId === tabId) {
     await clearLastSafeTarget();
+  }
+}
+
+/**
+ * Migrates per-tab navigation state when Chrome replaces a tab ID (e.g. prerender or discard).
+ */
+export async function migrateTabNavigationState(oldTabId: number, newTabId: number): Promise<void> {
+  if (!chrome.storage?.session || oldTabId === newTabId) {
+    return;
+  }
+
+  const [decision, entry, safeTarget, lastSafe] = await Promise.all([
+    getTabDecision(oldTabId),
+    getTabReturnEntry(oldTabId),
+    getTabSafeTarget(oldTabId),
+    getLastSafeTarget(),
+  ]);
+
+  if (decision) {
+    await setTabDecision(newTabId, decision);
+    await clearTabDecision(oldTabId);
+  }
+
+  if (safeTarget) {
+    await setTabSafeTarget({ ...safeTarget, tabId: newTabId });
+    await clearTabSafeTarget(oldTabId);
+  }
+
+  if (entry) {
+    const updatedTarget =
+      entry.returnTarget?.kind === 'same_tab'
+        ? { ...entry.returnTarget, tabId: newTabId }
+        : (entry.returnTarget ?? null);
+    await setTabReturnEntry(newTabId, { ...entry, returnTarget: updatedTarget });
+    await clearTabReturnEntry(oldTabId);
+  }
+
+  if (lastSafe && lastSafe.tabId === oldTabId) {
+    await setLastSafeTarget({ ...lastSafe, tabId: newTabId });
   }
 }
 

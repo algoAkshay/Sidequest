@@ -10,6 +10,7 @@ export default defineConfig({
     icons: {
       128: 'icon/128.png',
     },
-    permissions: ['storage', 'alarms', 'tabs', 'idle', 'notifications'],
+    permissions: ['storage', 'alarms', 'tabs', 'idle', 'notifications', 'scripting'],
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
   },
 });

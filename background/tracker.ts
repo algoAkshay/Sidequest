@@ -160,7 +160,8 @@ export function recoverStaleTracking(isBrowserStartup: boolean): Promise<void> {
 export function syncTracking(): Promise<void> {
   return enqueueTrackingTask(async () => {
     const now = Date.now();
-    const { category, redirectedToRulePage } = await resolveTabCategoryAndEnforce(now);
+    const { category, redirectedToRulePage, activeDistractingTab } =
+      await resolveTabCategoryAndEnforce(now);
     const open = await getOpenSegment();
     const snapshot = await captureTrackingSnapshot();
 
@@ -199,6 +200,7 @@ export function syncTracking(): Promise<void> {
         finalOpen,
         now,
         thresholds,
+        activeDistractingTab,
       );
       if (triggeredBlock) {
         if (finalOpen && finalOpen.category === 'distraction') {

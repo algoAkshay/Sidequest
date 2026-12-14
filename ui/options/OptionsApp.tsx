@@ -60,6 +60,11 @@ import {
   subscribeToStorageChanges,
 } from '@/storage';
 import { deleteAllData } from '@/storage/sessionLifecycle';
+import {
+  getDomainsMissingToastPermission,
+  removeHostPermissionsForDomain,
+  requestHostPermissionsForDomains,
+} from '@/storage/permissions';
 import { DEFAULT_SETTINGS, type Settings } from '@/storage/types';
 import { Button } from '@/ui/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/ui/card';
@@ -94,6 +99,7 @@ export function OptionsApp() {
   const [siteInput, setSiteInput] = useState('');
   const [siteError, setSiteError] = useState<string | null>(null);
   const [siteFeedback, setSiteFeedback] = useState<string | null>(null);
+  const [missingToastDomains, setMissingToastDomains] = useState<string[]>([]);
 
   const [allowanceHours, setAllowanceHours] = useState('0');
   const [allowanceMinutes, setAllowanceMinutes] = useState('30');
@@ -127,7 +133,9 @@ export function OptionsApp() {
         getSchedules(),
         getActiveSession(),
       ]);
+    const missingPermissions = await getDomainsMissingToastPermission(loadedSettings.blockedSites);
     setSettings(loadedSettings);
+    setMissingToastDomains(missingPermissions);
     setHasActiveSession(loadedSession !== null);
     setGoals(loadedGoals);
     setSchedules(loadedSchedules);
@@ -176,15 +184,22 @@ export function OptionsApp() {
       return;
     }
 
+    const permissionPromise = requestHostPermissionsForDomains([result.domain]);
     const updated: Settings = {
       ...settings,
       blockedSites: result.domains,
     };
 
+    const granted = await permissionPromise;
     await saveSettings(updated);
     setSettings(updated);
+    setMissingToastDomains(await getDomainsMissingToastPermission(updated.blockedSites));
     setSiteInput('');
-    setSiteFeedback(`Added ${result.domain}`);
+    setSiteFeedback(
+      granted
+        ? `Added ${result.domain} with in-page toast warnings enabled.`
+        : `Added ${result.domain}. Click "Enable toast warnings" below anytime to allow in-page alerts on ${result.domain}.`,
+    );
   }
 
   async function handleAddPreset(domain: string) {
@@ -197,14 +212,21 @@ export function OptionsApp() {
       return;
     }
 
+    const permissionPromise = requestHostPermissionsForDomains([result.domain]);
     const updated: Settings = {
       ...settings,
       blockedSites: result.domains,
     };
 
+    const granted = await permissionPromise;
     await saveSettings(updated);
     setSettings(updated);
-    setSiteFeedback(`Added ${result.domain}`);
+    setMissingToastDomains(await getDomainsMissingToastPermission(updated.blockedSites));
+    setSiteFeedback(
+      granted
+        ? `Added ${result.domain} with in-page toast warnings enabled.`
+        : `Added ${result.domain}. Click "Enable toast warnings" below anytime to allow in-page alerts on ${result.domain}.`,
+    );
   }
 
   async function handleAddAllPresets() {
@@ -226,14 +248,33 @@ export function OptionsApp() {
       return;
     }
 
+    const permissionPromise = requestHostPermissionsForDomains(added);
     const updated: Settings = {
       ...settings,
       blockedSites: nextDomains,
     };
 
+    const granted = await permissionPromise;
     await saveSettings(updated);
     setSettings(updated);
-    setSiteFeedback(`Added ${added.join(', ')}`);
+    setMissingToastDomains(await getDomainsMissingToastPermission(updated.blockedSites));
+    setSiteFeedback(
+      granted
+        ? `Added ${added.join(', ')} with in-page toast warnings enabled.`
+        : `Added ${added.join(', ')}.`,
+    );
+  }
+
+  async function handleEnableToastPermissions(domains: readonly string[]) {
+    setSiteError(null);
+    const granted = await requestHostPermissionsForDomains(domains);
+    const missing = await getDomainsMissingToastPermission(settings.blockedSites);
+    setMissingToastDomains(missing);
+    setSiteFeedback(
+      granted
+        ? `In-page toast warnings enabled for ${domains.join(', ')}.`
+        : 'Host permission was not granted. Chrome will fall back to standard notifications.',
+    );
   }
 
   async function handleRemoveSite(domainToRemove: string) {
@@ -246,13 +287,16 @@ export function OptionsApp() {
       return;
     }
 
+    const remainingSites = settings.blockedSites.filter((domain) => domain !== domainToRemove);
     const updated: Settings = {
       ...settings,
-      blockedSites: settings.blockedSites.filter((domain) => domain !== domainToRemove),
+      blockedSites: remainingSites,
     };
 
     await saveSettings(updated);
+    await removeHostPermissionsForDomain(domainToRemove, remainingSites);
     setSettings(updated);
+    setMissingToastDomains(await getDomainsMissingToastPermission(remainingSites));
     setSiteFeedback(`Removed ${domainToRemove}`);
   }
 
@@ -731,6 +775,27 @@ export function OptionsApp() {
 
                 {!siteError && siteFeedback && (
                   <p className="text-xs font-medium text-emerald-700">{siteFeedback}</p>
+                )}
+
+                {settings.blockedSites.length > 0 && missingToastDomains.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-950">
+                    <div>
+                      <p className="font-medium">Enable in-page toast reminders</p>
+                      <p className="text-sky-800">
+                        Allow top-right reminder toasts only on:{' '}
+                        <span className="font-mono">{missingToastDomains.join(', ')}</span>
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleEnableToastPermissions(missingToastDomains)}
+                      className="bg-white text-xs"
+                    >
+                      Enable toast warnings
+                    </Button>
+                  </div>
                 )}
 
                 {settings.blockedSites.length === 0 ? (
