@@ -160,3 +160,4 @@ After the step, explain the design choices.
 ## 12. Status
 - 14 December 2026: plan agreed. No code yet. Next: step 1.
 - 14 December 2026: step 1 complete (WXT MV3 setup, pure `core/` logic & tests, `storage/` wrapper, background alarm lifecycle, popup & options UI). Next: step 2.
+- 14 December 2026: steps 2–5 complete (Phases A–D: tracking & Dexie history, prompt/block/break rules & notifications, daily report/XP/streak/suggestions/delete-all-data, Section 10 tests, dev timer switch, icon, PRIVACY.md & store listing). Ready for manual testing & store submission.

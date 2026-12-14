@@ -12,6 +12,19 @@ export const DEFAULT_DISTRACTION_THRESHOLDS_MS: DistractionThresholdsMs = {
   blockMs: 15 * 60_000,
 };
 
+export const DEV_FAST_THRESHOLDS_MS: DistractionThresholdsMs = {
+  reminder1Ms: 1 * 60_000,
+  reminder2Ms: 2 * 60_000,
+  blockMs: 3 * 60_000,
+};
+
+/**
+ * Returns 1/2/3 minute thresholds when dev fast mode is enabled, otherwise 5/10/15 minutes.
+ */
+export function getDistractionThresholdsMs(useDevFastThresholds: boolean): DistractionThresholdsMs {
+  return useDevFastThresholds ? DEV_FAST_THRESHOLDS_MS : DEFAULT_DISTRACTION_THRESHOLDS_MS;
+}
+
 export interface SessionRuleState {
   sessionId: string;
   reminder1Sent: boolean;

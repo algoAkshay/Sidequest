@@ -298,7 +298,7 @@ export async function getLeisureUsage(nowMs = Date.now()): Promise<LeisureUsage>
 /**
  * Persists a leisure usage record to chrome.storage.local.
  */
-export async function saveLeisureUsage(usage: LeisureUsage): Promise<void> {
+async function saveLeisureUsage(usage: LeisureUsage): Promise<void> {
   await chrome.storage.local.set({
     [STORAGE_KEYS.LEISURE_USAGE]: usage,
   });

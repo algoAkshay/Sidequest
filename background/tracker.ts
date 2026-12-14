@@ -1,4 +1,5 @@
 import { resolveTabCategoryAndEnforce, syncDistractionClock } from '@/background/rulesEngine';
+import { getDistractionThresholdsMs } from '@/core/rules';
 import {
   HEARTBEAT_INTERVAL_MINUTES,
   IDLE_DETECTION_SECONDS,
@@ -177,7 +178,15 @@ export function syncTracking(): Promise<void> {
 
     const activeSession = await getActiveSession();
     if (activeSession && activeSession.status === 'running') {
-      const { triggeredBlock } = await syncDistractionClock(activeSession.id, finalOpen, now);
+      const thresholds = getDistractionThresholdsMs(
+        import.meta.env.VITE_DEV_FAST_THRESHOLDS === 'true',
+      );
+      const { triggeredBlock } = await syncDistractionClock(
+        activeSession.id,
+        finalOpen,
+        now,
+        thresholds,
+      );
       if (triggeredBlock) {
         if (finalOpen && finalOpen.category === 'distraction') {
           const blockedClose = closeOpenSegment(finalOpen, now, () => crypto.randomUUID());

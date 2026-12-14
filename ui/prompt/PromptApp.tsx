@@ -1,6 +1,7 @@
 import { ArrowLeft, Coffee, Target, Timer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatDurationHMS } from '@/core/duration';
+import { getDistractionThresholdsMs } from '@/core/rules';
 import {
   type RulePageContext,
   allowSiteWithDecision,
@@ -40,6 +41,12 @@ export function PromptApp() {
 
   const { tabId, entry, session, remainingAllowanceMs } = context;
   const hasAllowance = remainingAllowanceMs > 0;
+  const thresholds = getDistractionThresholdsMs(
+    import.meta.env.VITE_DEV_FAST_THRESHOLDS === 'true',
+  );
+  const r1Minutes = Math.round(thresholds.reminder1Ms / 60_000);
+  const r2Minutes = Math.round(thresholds.reminder2Ms / 60_000);
+  const blockMinutes = Math.round(thresholds.blockMs / 60_000);
 
   if (!entry || !session) {
     return (
@@ -189,8 +196,8 @@ export function PromptApp() {
               <div>
                 <div className="font-medium">Not planned</div>
                 <div className="text-xs font-normal text-muted-foreground">
-                  Opens the site and runs the distraction clock (reminders at 5 &amp; 10 min, block
-                  at 15 min).
+                  Opens the site and runs the distraction clock (reminders at {r1Minutes} &amp;{' '}
+                  {r2Minutes} min, block at {blockMinutes} min).
                 </div>
               </div>
             </Button>

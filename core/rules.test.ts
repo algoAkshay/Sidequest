@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_DISTRACTION_THRESHOLDS_MS,
+  DEV_FAST_THRESHOLDS_MS,
   createDesignatedBreak,
   createInitialRuleState,
   evaluateDistractionThresholds,
   getBreakRemainingMs,
   getChargedBreakEndMs,
+  getDistractionThresholdsMs,
   isBreakExpired,
 } from './rules';
 
@@ -68,11 +70,9 @@ describe('distraction clock 5, 10, 15 minute rules with fake clock', () => {
   });
 
   it('supports custom dev thresholds (1/2/3 minutes)', () => {
-    const devThresholds = {
-      reminder1Ms: 60_000,
-      reminder2Ms: 2 * 60_000,
-      blockMs: 3 * 60_000,
-    };
+    const devThresholds = getDistractionThresholdsMs(true);
+    expect(devThresholds).toEqual(DEV_FAST_THRESHOLDS_MS);
+    expect(getDistractionThresholdsMs(false)).toEqual(DEFAULT_DISTRACTION_THRESHOLDS_MS);
 
     let state = createInitialRuleState('sess-dev');
     const r1 = evaluateDistractionThresholds(state, 60_000, devThresholds);

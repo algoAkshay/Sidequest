@@ -8,15 +8,6 @@ export const XP_PER_COMPLETED_SESSION = 20;
 export const XP_PENALTY_PER_BLOCK = 10;
 export const XP_PER_LEVEL = 500;
 
-export interface MotivationSnapshot {
-  xp: number;
-  level: number;
-  xpIntoLevel: number;
-  xpPerLevel: number;
-  streak: number;
-  encouragement: string;
-}
-
 /**
  * Computes net XP delta for a single finished session:
  * 1 XP per goal minute, +20 if completed, -10 per block event.
