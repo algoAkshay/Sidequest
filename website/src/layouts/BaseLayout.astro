@@ -1,0 +1,82 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="font-sans text-ink antialiased selection:bg-amber-200 selection:text-ink">
+    <header class="sticky top-0 z-30 border-b border-amber-200/70 bg-parchment/90 backdrop-blur-md">
+      <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+        <a href="index.html" class="flex items-center gap-2.5 text-lg font-extrabold tracking-tight">
+          <img src="favicon.png" alt="Sidequest icon" class="h-8 w-8 rounded-xl shadow-sm" />
+          <span>Sidequest</span>
+        </a>
+
+        <nav class="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
+          <a href="index.html#how-it-works" class="hover:text-ink">How it works</a>
+          <a href="index.html#features" class="hover:text-ink">Features</a>
+          <a href="index.html#install" class="hover:text-ink">Install</a>
+          <a href="index.html#faq" class="hover:text-ink">FAQ</a>
+          <a href="privacy.html" class="hover:text-ink">Privacy</a>
+        </nav>
+
+        <a
+          href="sidequest.zip"
+          download="sidequest.zip"
+          class="inline-flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-amber-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+        >
+          Download
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <slot />
+    </main>
+
+    <footer class="mt-20 border-t border-amber-200/70 bg-warm/60">
+      <div
+        class="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 py-10 text-sm text-slate-600 sm:flex-row sm:items-center sm:px-6"
+      >
+        <div class="flex items-center gap-3">
+          <img src="favicon.png" alt="Sidequest icon" class="h-8 w-8 rounded-xl" />
+          <div>
+            <p class="font-bold text-ink">Sidequest</p>
+            <p class="text-xs text-slate-500">Stay on your main quest</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-5 font-medium">
+          <a href="index.html#how-it-works" class="hover:text-ink">How it works</a>
+          <a href="index.html#features" class="hover:text-ink">Features</a>
+          <a href="index.html#install" class="hover:text-ink">Install</a>
+          <a href="index.html#faq" class="hover:text-ink">FAQ</a>
+          <a href="privacy.html" class="hover:text-ink">Privacy</a>
+          <a href="sidequest.zip" download="sidequest.zip" class="text-amber-700 hover:underline">
+            Download zip
+          </a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

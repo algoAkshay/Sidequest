@@ -1,0 +1,569 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Sidequest — Stay on your main quest"
+  description="A free, private Chrome extension that helps students and working professionals stay on their main quest with gentle prompts, planned breaks, and daily reports."
+>
+  <!-- 1. HERO -->
+  <section class="mx-auto max-w-6xl px-4 pb-14 pt-12 sm:px-6 sm:pt-16 lg:pb-20">
+    <div class="grid items-center gap-12 lg:grid-cols-12">
+      <div class="space-y-6 lg:col-span-6">
+        <div
+          class="inline-flex items-center gap-2 rounded-full border border-amber-300/80 bg-amber-100/80 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide text-amber-900"
+        >
+          <span>Free for desktop Chrome</span>
+          <span aria-hidden="true">·</span>
+          <span>100% private</span>
+        </div>
+
+        <h1 class="text-4xl font-extrabold tracking-tight text-ink sm:text-5xl lg:text-6xl">
+          Sidequest:
+          <span class="block text-amber-600">Stay on your main quest</span>
+        </h1>
+
+        <p class="max-w-xl text-lg leading-relaxed text-slate-600 sm:text-xl">
+          Keep your study or work goal front and center. Sidequest stays quiet while you work, and
+          gently checks in whenever a distracting site tries to pull you away.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3.5 pt-1">
+          <a
+            href="sidequest.zip"
+            download="sidequest.zip"
+            class="inline-flex items-center gap-2.5 rounded-2xl bg-amber-500 px-6 py-3.5 text-base font-bold text-white shadow-md shadow-amber-500/20 transition hover:bg-amber-600"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+            </svg>
+            Download for Chrome
+          </a>
+          <a
+            href="#install"
+            class="inline-flex items-center gap-2 rounded-2xl border border-amber-300 bg-white px-5 py-3.5 text-base font-semibold text-ink transition hover:bg-amber-50"
+          >
+            How to install
+          </a>
+        </div>
+
+        <p class="text-sm text-slate-500">
+          No sign-up, no account, and no data leaves your computer.
+        </p>
+      </div>
+
+      <!-- Visual of the prompt screen -->
+      <div class="lg:col-span-6">
+        <div class="relative mx-auto max-w-lg animate-float-slow">
+          <div
+            class="absolute -inset-3 -z-10 rounded-[2rem] bg-gradient-to-tr from-amber-200/60 via-emerald-100/60 to-sky-200/60 blur-xl"
+          ></div>
+          <div class="rounded-3xl border border-amber-200 bg-white p-6 shadow-xl sm:p-7">
+            <div class="flex items-center justify-between gap-2">
+              <span
+                class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900"
+              >
+                Focus Check
+              </span>
+              <span class="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                youtube.com
+              </span>
+            </div>
+
+            <h2 class="mt-3 text-xl font-extrabold text-ink sm:text-2xl">
+              What are you doing on youtube.com?
+            </h2>
+            <p class="mt-1 text-sm text-slate-600">
+              Current goal: <span class="font-bold text-ink">Finish biology study guide</span>
+            </p>
+
+            <div class="mt-3 rounded-xl border border-amber-200/80 bg-warm px-3.5 py-2.5 text-sm font-medium text-slate-800">
+              &ldquo;Finish your main quest first — side quests can wait.&rdquo;
+            </div>
+
+            <!-- Designated break option -->
+            <div class="mt-4 rounded-2xl border border-sky-200 bg-sky-50/70 p-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold text-sky-950">Designated break</span>
+                <span class="text-xs font-semibold text-sky-800">00:30:00 left today</span>
+              </div>
+              <p class="mt-1 text-xs text-slate-600">
+                Take a guilt-free break using your daily allowance.
+              </p>
+              <div class="mt-3 flex items-center gap-2">
+                <div class="w-20 rounded-xl border border-sky-200 bg-white px-3 py-1.5 text-sm font-semibold text-ink">
+                  5 min
+                </div>
+                <span class="flex-1 rounded-xl bg-sky-600 px-3 py-1.5 text-center text-sm font-bold text-white">
+                  Start break
+                </span>
+              </div>
+            </div>
+
+            <!-- Other 3 prompt choices -->
+            <div class="mt-3 space-y-2.5">
+              <div class="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-3">
+                <span class="mt-0.5 h-3 w-3 shrink-0 rounded-full bg-emerald-500"></span>
+                <div>
+                  <p class="text-sm font-bold text-ink">This is for my goal</p>
+                  <p class="text-xs text-slate-600">
+                    Trusted while you stay on this site. Counted as goal time.
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 px-4 py-3">
+                <span class="mt-0.5 h-3 w-3 shrink-0 rounded-full bg-amber-500"></span>
+                <div>
+                  <p class="text-sm font-bold text-ink">Not planned</p>
+                  <p class="text-xs text-slate-600">
+                    Opens the site and runs the distraction clock (warnings at 5 &amp; 10 min,
+                    block at 15 min).
+                  </p>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-slate-100 px-4 py-2.5 text-center text-sm font-bold text-slate-700">
+                &larr; Take me back
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. THE PROBLEM (in two lines) -->
+  <section class="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+    <div class="rounded-3xl border border-amber-200 bg-warm/80 px-6 py-8 text-center sm:px-10">
+      <p class="text-xs font-bold uppercase tracking-widest text-amber-700">The problem</p>
+      <p class="mt-3 text-xl font-bold leading-snug text-ink sm:text-2xl">
+        You open a distracting site for &ldquo;just a minute,&rdquo; and an hour of your main quest
+        disappears.
+        <br class="hidden sm:inline" />
+        Strict blockers get switched off the moment you actually need a video tutorial or a real
+        break.
+      </p>
+    </div>
+  </section>
+
+  <!-- 3. HOW IT WORKS -->
+  <section id="how-it-works" class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+    <div class="text-center">
+      <p class="text-xs font-bold uppercase tracking-widest text-emerald-700">How it works</p>
+      <h2 class="mt-2 text-3xl font-extrabold text-ink sm:text-4xl">
+        Three calm steps to stay on track
+      </h2>
+    </div>
+
+    <div class="mt-10 grid gap-6 md:grid-cols-3">
+      <div class="quest-card p-6 sm:p-7">
+        <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-lg font-extrabold text-amber-800">
+          1
+        </div>
+        <h3 class="mt-4 text-xl font-bold text-ink">Set your goal</h3>
+        <p class="mt-2 text-base leading-relaxed text-slate-600">
+          Pick one of your saved goals or type a new one—like <em>Math homework</em> or{' '}
+          <em>Write project draft</em>—and choose your session length.
+        </p>
+      </div>
+
+      <div class="quest-card p-6 sm:p-7">
+        <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-lg font-extrabold text-emerald-800">
+          2
+        </div>
+        <h3 class="mt-4 text-xl font-bold text-ink">Start your session</h3>
+        <p class="mt-2 text-base leading-relaxed text-slate-600">
+          Click Start and work normally. Sidequest stays completely silent on every helpful site,
+          and you can pause or resume whenever needed.
+        </p>
+      </div>
+
+      <div class="quest-card p-6 sm:p-7">
+        <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-lg font-extrabold text-sky-800">
+          3
+        </div>
+        <h3 class="mt-4 text-xl font-bold text-ink">Get asked on side quests</h3>
+        <p class="mt-2 text-base leading-relaxed text-slate-600">
+          Open a site on your distracting list and Sidequest pauses to ask: take a break, use it
+          for your goal, admit it is unplanned, or go right back.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. GENTLE WARNINGS, THEN A BLOCK (5, 10, 15 minute timeline) -->
+  <section class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+    <div class="rounded-3xl border border-amber-200 bg-white p-6 shadow-sm sm:p-10">
+      <div class="max-w-2xl">
+        <p class="text-xs font-bold uppercase tracking-widest text-amber-700">
+          Gentle warnings, then a block
+        </p>
+        <h2 class="mt-2 text-3xl font-extrabold text-ink sm:text-4xl">
+          A fair countdown before sites lock
+        </h2>
+        <p class="mt-3 text-base leading-relaxed text-slate-600">
+          When you open a distracting site unplanned, time adds up across every listed site in that
+          session—so hopping from one site to another never resets the clock.
+        </p>
+      </div>
+
+      <div class="mt-10 grid gap-6 md:grid-cols-3">
+        <div class="relative rounded-2xl border border-amber-200 bg-amber-50/60 p-6">
+          <div class="inline-flex items-center gap-2 rounded-full bg-amber-500 px-3 py-1 text-xs font-extrabold text-white">
+            5 minutes
+          </div>
+          <h3 class="mt-4 text-lg font-bold text-ink">First gentle reminder</h3>
+          <p class="mt-1.5 text-sm leading-relaxed text-slate-600">
+            A calm notification checks in so you notice how long you have been off your main quest.
+          </p>
+        </div>
+
+        <div class="relative rounded-2xl border border-orange-200 bg-orange-50/60 p-6">
+          <div class="inline-flex items-center gap-2 rounded-full bg-orange-500 px-3 py-1 text-xs font-extrabold text-white">
+            10 minutes
+          </div>
+          <h3 class="mt-4 text-lg font-bold text-ink">Second reminder</h3>
+          <p class="mt-1.5 text-sm leading-relaxed text-slate-600">
+            A clear heads-up that distracting sites will lock in 5 more minutes if you stay.
+          </p>
+        </div>
+
+        <div class="relative rounded-2xl border border-rose-200 bg-rose-50/70 p-6">
+          <div class="inline-flex items-center gap-2 rounded-full bg-rose-500 px-3 py-1 text-xs font-extrabold text-white">
+            15 minutes
+          </div>
+          <h3 class="mt-4 text-lg font-bold text-ink">Blocked for the session</h3>
+          <p class="mt-1.5 text-sm leading-relaxed text-slate-600">
+            Listed sites stay blocked until your session ends—unless you use a planned break or type
+            a reason why you need it for your goal.
+          </p>
+        </div>
+      </div>
+
+      <p class="mt-6 text-sm text-slate-500">
+        Prefer softer or stricter timers? Pick <strong>Gentle (10, 20, block 30)</strong>,{' '}
+        <strong>Normal (5, 10, block 15)</strong>, <strong>Strict (2, 4, block 6)</strong>, or set
+        your own warning and block times in Settings.
+      </p>
+    </div>
+  </section>
+
+  <!-- 5. FEATURES -->
+  <section id="features" class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+    <div class="text-center">
+      <p class="text-xs font-bold uppercase tracking-widest text-sky-700">Features</p>
+      <h2 class="mt-2 text-3xl font-extrabold text-ink sm:text-4xl">
+        Everything you need to build steady focus
+      </h2>
+    </div>
+
+    <div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="quest-card p-6">
+        <div class="inline-flex rounded-xl bg-sky-100 px-3 py-1 text-xs font-bold text-sky-900">
+          Breaks
+        </div>
+        <h3 class="mt-3 text-xl font-bold text-ink">Daily break allowance</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Set how much break time you allow yourself each day (default 30 minutes). Breaks end on
+          a countdown, only charge the minutes you actually take, and reset at midnight.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <div class="inline-flex rounded-xl bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900">
+          Daily report
+        </div>
+        <h3 class="mt-3 text-xl font-bold text-ink">Clear browser-time breakdown</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Review your goal time, break time, distraction time, top distracting sites, reminders,
+          blocks, and time spent per goal—with simple habit tips after 3 days of use.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <div class="inline-flex rounded-xl bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-900">
+          Weekly trends
+        </div>
+        <h3 class="mt-3 text-xl font-bold text-ink">Last 7 days at a glance</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          See your goal, break, and distraction browser time side by side across the past week so
+          you can spot your best days and tough afternoons.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <div class="inline-flex rounded-xl bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
+          Goals
+        </div>
+        <h3 class="mt-3 text-xl font-bold text-ink">Save and reuse multiple goals</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Save your regular classes, subjects, or work projects, rename or remove them anytime, and
+          still keep all your older reports accurately labelled.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <div class="inline-flex rounded-xl bg-teal-100 px-3 py-1 text-xs font-bold text-teal-900">
+          Schedules
+        </div>
+        <h3 class="mt-3 text-xl font-bold text-ink">Automatic weekly schedules</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Pick days of the week, start time, length, and goal. Sessions start on time automatically—or
+          for the remaining time if you open Chrome partway through.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <div class="inline-flex rounded-xl bg-orange-100 px-3 py-1 text-xs font-bold text-orange-900">
+          XP &amp; streaks
+        </div>
+        <h3 class="mt-3 text-xl font-bold text-ink">Gentle motivation, no clutter</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Earn 1 XP per goal minute, +20 bonus XP and daily streak credit for completed sessions of
+          25 minutes or more, and level up every 500 XP.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. PRIVACY -->
+  <section id="privacy" class="mx-auto max-w-5xl px-4 py-14 sm:px-6">
+    <div class="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-7 sm:p-10">
+      <div class="grid items-center gap-8 md:grid-cols-12">
+        <div class="space-y-4 md:col-span-8">
+          <p class="text-xs font-bold uppercase tracking-widest text-emerald-800">Privacy</p>
+          <h2 class="text-3xl font-extrabold text-ink">
+            Your data stays in your browser. No account and no server.
+          </h2>
+          <ul class="space-y-2 text-base text-slate-700">
+            <li class="flex items-start gap-2.5">
+              <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-600"></span>
+              <span>Only website names (like youtube.com) are saved—never full links or page content.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-600"></span>
+              <span>No sign-up, no tracking scripts, and nothing is ever uploaded anywhere.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-600"></span>
+              <span>Incognito browsing history is never saved, and you can delete all data in one click.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="md:col-span-4 md:text-right">
+          <a
+            href="privacy.html"
+            class="inline-flex items-center justify-center rounded-2xl border border-emerald-300 bg-white px-5 py-3 text-sm font-bold text-emerald-900 shadow-sm transition hover:bg-emerald-100/60"
+          >
+            Read full privacy policy &rarr;
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. INSTALL IN 4 STEPS WITH PICTURES -->
+  <section id="install" class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+    <div class="text-center">
+      <p class="text-xs font-bold uppercase tracking-widest text-amber-700">Install in 2 minutes</p>
+      <h2 class="mt-2 text-3xl font-extrabold text-ink sm:text-4xl">
+        How to add Sidequest to Chrome
+      </h2>
+      <p class="mx-auto mt-3 max-w-2xl text-base text-slate-600">
+        Because Sidequest is not on the Chrome Web Store yet, you load the unzipped folder directly
+        in desktop Chrome.
+      </p>
+    </div>
+
+    <div class="mt-10 grid gap-6 md:grid-cols-2">
+      <!-- Step 1 -->
+      <div class="quest-card flex flex-col justify-between p-6">
+        <div>
+          <div class="mb-4 overflow-hidden rounded-2xl border border-amber-100 bg-warm p-4">
+            <svg viewBox="0 0 320 130" class="h-32 w-full" aria-hidden="true">
+              <rect x="20" y="16" width="280" height="98" rx="16" fill="#FFFFFF" stroke="#FDE68A" stroke-width="2" />
+              <rect x="38" y="34" width="120" height="12" rx="6" fill="#FEF3C7" />
+              <rect x="38" y="58" width="160" height="36" rx="12" fill="#F59E0B" />
+              <text x="118" y="81" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700" font-family="sans-serif">
+                Download zip
+              </text>
+              <circle cx="248" cy="65" r="24" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="2" />
+              <path d="M248 53v20m0 0l-7-7m7 7l7-7" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            </svg>
+          </div>
+          <span class="text-xs font-extrabold uppercase tracking-wider text-amber-700">Step 1</span>
+          <h3 class="mt-1 text-xl font-bold text-ink">Download Sidequest</h3>
+          <p class="mt-2 text-sm leading-relaxed text-slate-600">
+            Click the Download button below (or at the top) to save <strong>sidequest.zip</strong>{' '}
+            to your Downloads folder.
+          </p>
+        </div>
+        <div class="mt-4">
+          <a
+            href="sidequest.zip"
+            download="sidequest.zip"
+            class="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-white transition hover:bg-amber-600"
+          >
+            Download sidequest.zip
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 2 -->
+      <div class="quest-card p-6">
+        <div class="mb-4 overflow-hidden rounded-2xl border border-amber-100 bg-warm p-4">
+          <svg viewBox="0 0 320 130" class="h-32 w-full" aria-hidden="true">
+            <rect x="28" y="32" width="96" height="72" rx="12" fill="#FDE68A" stroke="#F59E0B" stroke-width="2" />
+            <rect x="66" y="42" width="20" height="52" rx="4" fill="#FFFFFF" opacity="0.8" />
+            <text x="76" y="72" text-anchor="middle" fill="#B45309" font-size="11" font-weight="800" font-family="sans-serif">
+              ZIP
+            </text>
+            <path d="M138 68h42m0 0l-8-8m8 8l-8 8" stroke="#1E2430" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <path d="M196 38h36l10 12h50a10 10 0 0110 10v40a10 10 0 01-10 10h-96a10 10 0 01-10-10V48a10 10 0 0110-10z" fill="#A7F3D0" stroke="#10B981" stroke-width="2" />
+            <text x="244" y="83" text-anchor="middle" fill="#065F46" font-size="13" font-weight="800" font-family="sans-serif">
+              sidequest/
+            </text>
+          </svg>
+        </div>
+        <span class="text-xs font-extrabold uppercase tracking-wider text-amber-700">Step 2</span>
+        <h3 class="mt-1 text-xl font-bold text-ink">Extract the zip folder</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Right-click <strong>sidequest.zip</strong> and choose <strong>Extract All...</strong> on
+          Windows (or double-click on Mac) so you get a normal unzipped folder. Keep this folder in
+          a safe spot like Documents.
+        </p>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="quest-card flex flex-col justify-between p-6">
+        <div>
+          <div class="mb-4 overflow-hidden rounded-2xl border border-amber-100 bg-warm p-4">
+            <svg viewBox="0 0 320 130" class="h-32 w-full" aria-hidden="true">
+              <rect x="20" y="16" width="280" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2" />
+              <rect x="34" y="28" width="252" height="24" rx="12" fill="#F1F5F9" />
+              <text x="50" y="44" fill="#334155" font-size="11" font-weight="600" font-family="sans-serif">
+                chrome://extensions
+              </text>
+              <text x="155" y="88" fill="#1E2430" font-size="12" font-weight="700" font-family="sans-serif">
+                Developer mode
+              </text>
+              <rect x="252" y="74" width="34" height="18" rx="9" fill="#0EA5E9" />
+              <circle cx="277" cy="83" r="7" fill="#FFFFFF" />
+            </svg>
+          </div>
+          <span class="text-xs font-extrabold uppercase tracking-wider text-amber-700">Step 3</span>
+          <h3 class="mt-1 text-xl font-bold text-ink">
+            Open chrome://extensions and turn on Developer mode
+          </h3>
+          <p class="mt-2 text-sm leading-relaxed text-slate-600">
+            Web pages are not allowed to open Chrome settings directly. Copy the address below,
+            paste it into a new Chrome tab, and switch on <strong>Developer mode</strong> in the top
+            right.
+          </p>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <span class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
+            chrome://extensions
+          </span>
+          <button
+            id="copy-extensions-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-700"
+          >
+            Copy link
+          </button>
+          <span id="copy-extensions-status" class="text-xs font-bold text-emerald-700" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <!-- Step 4 -->
+      <div class="quest-card p-6">
+        <div class="mb-4 overflow-hidden rounded-2xl border border-amber-100 bg-warm p-4">
+          <svg viewBox="0 0 320 130" class="h-32 w-full" aria-hidden="true">
+            <rect x="20" y="16" width="280" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2" />
+            <rect x="34" y="30" width="108" height="30" rx="8" fill="#0EA5E9" />
+            <text x="88" y="49" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="sans-serif">
+              Load unpacked
+            </text>
+            <path d="M152 45h28m0 0l-6-6m6 6l-6 6" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <rect x="190" y="28" width="96" height="72" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="2" />
+            <circle cx="238" cy="56" r="14" fill="#10B981" />
+            <path d="M232 56l4 4 9-9" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <text x="238" y="86" text-anchor="middle" fill="#065F46" font-size="11" font-weight="700" font-family="sans-serif">
+              Sidequest ready!
+            </text>
+          </svg>
+        </div>
+        <span class="text-xs font-extrabold uppercase tracking-wider text-amber-700">Step 4</span>
+        <h3 class="mt-1 text-xl font-bold text-ink">Click Load unpacked and pick the folder</h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Click <strong>Load unpacked</strong> in the top-left corner and choose the extracted
+          Sidequest folder (the one that holds the extension files). Pin Sidequest to your Chrome
+          toolbar and start your first quest!
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. FAQ -->
+  <section id="faq" class="mx-auto max-w-4xl px-4 py-14 sm:px-6">
+    <div class="text-center">
+      <p class="text-xs font-bold uppercase tracking-widest text-amber-700">FAQ</p>
+      <h2 class="mt-2 text-3xl font-extrabold text-ink sm:text-4xl">Common questions</h2>
+    </div>
+
+    <div class="mt-10 space-y-4">
+      <div class="quest-card p-6">
+        <h3 class="text-lg font-bold text-ink">Is it free?</h3>
+        <p class="mt-1.5 text-base leading-relaxed text-slate-600">
+          Yes. Sidequest is completely free with no subscriptions, no paid tiers, and no ads.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <h3 class="text-lg font-bold text-ink">Does it work on phones?</h3>
+        <p class="mt-1.5 text-base leading-relaxed text-slate-600">
+          No. Sidequest works on desktop Google Chrome (Windows, Mac, Linux, and Chromebook). Mobile
+          phone browsers do not support desktop Chrome extensions like this.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <h3 class="text-lg font-bold text-ink">Why do I need Developer mode?</h3>
+        <p class="mt-1.5 text-base leading-relaxed text-slate-600">
+          Sidequest is not on the Chrome Web Store yet. Turning on Developer mode lets Chrome load
+          the unzipped extension folder directly from your computer.
+        </p>
+      </div>
+
+      <div class="quest-card p-6">
+        <h3 class="text-lg font-bold text-ink">How do I update it?</h3>
+        <p class="mt-1.5 text-base leading-relaxed text-slate-600">
+          Keep the unzipped folder on your computer and do not delete it—Chrome reads the extension
+          from that folder. When a new update is released, download the new zip, extract it into the
+          same folder to replace the old files, and click the reload button on Sidequest in{' '}
+          <span class="font-semibold text-ink">chrome://extensions</span>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const copyBtn = document.getElementById('copy-extensions-btn');
+    const copyStatus = document.getElementById('copy-extensions-status');
+
+    if (copyBtn && copyStatus) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText('chrome://extensions');
+          copyStatus.textContent = 'Copied! Paste into a new tab.';
+        } catch {
+          copyStatus.textContent = 'Copy chrome://extensions manually from the box.';
+        }
+      });
+    }
+  </script>
+</BaseLayout>
