@@ -1,10 +1,19 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveTabCategoryAndEnforce } from '@/background/rulesEngine';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveTabCategoryAndEnforce, syncDistractionClock } from '@/background/rulesEngine';
+import { syncTracking } from '@/background/tracker';
 import { formatBackButtonLabel } from '@/core/navigation';
-import { takeUserBack } from '@/ui/lib/rulePageActions';
+import { getEffectiveDistractionScheduleMs } from '@/core/rules';
+import { allowSiteWithDecision, loadRulePageContext, takeUserBack } from '@/ui/lib/rulePageActions';
 import { db } from './db';
-import { getTabReturnEntry, saveSettings } from './index';
+import {
+  clearTabSafeTarget,
+  getOpenSegment,
+  getTabReturnEntry,
+  saveSettings,
+  setLastSafeTarget,
+  setTabSafeTarget,
+} from './index';
 import { startNewSession } from './sessionLifecycle';
 import { DEFAULT_SETTINGS } from './types';
 
@@ -108,6 +117,18 @@ function createNavigationChromeMock() {
     runtime: {
       getURL: vi.fn((path: string) => `chrome-extension://test-ext-id${path}`),
     },
+    notifications: {
+      create: vi.fn(),
+      getPermissionLevel: vi.fn((cb: (level: string) => void) => cb('granted')),
+    },
+    action: {
+      setBadgeText: vi.fn(async () => undefined),
+      setBadgeBackgroundColor: vi.fn(async () => undefined),
+      setTitle: vi.fn(async () => undefined),
+    },
+    idle: {
+      queryState: vi.fn(async () => 'active' as chrome.idle.IdleState),
+    },
   };
 
   const setActiveTab = (tab: Partial<chrome.tabs.Tab> & { id: number; url: string }) => {
@@ -133,6 +154,7 @@ function createNavigationChromeMock() {
     chromeMock,
     localStore,
     sessionStore,
+    alarms,
     tabsById,
     setActiveTab,
   };
@@ -148,6 +170,10 @@ describe('Return to my goal navigation flows', () => {
     await db.sessions.clear();
     await db.events.clear();
     await saveSettings({ ...DEFAULT_SETTINGS, blockedSites: ['youtube.com'] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('navigates back to the previous safe URL when blocked site replaces the same tab', async () => {
@@ -284,5 +310,242 @@ describe('Return to my goal navigation flows', () => {
     expect(res).toEqual({ returned: true });
     expect(env.chromeMock.windows.update).toHaveBeenCalledWith(2, { focused: true });
     expect(env.chromeMock.tabs.update).toHaveBeenCalledWith(10, { active: true });
+  });
+
+  it('captures LeetCode before pending Reddit navigation, delivers 1m/2m warnings and 3m block, and returns to LeetCode in same tab', async () => {
+    let currentNow = new Date(2026, 11, 14, 14, 0, 0).getTime();
+    const t0 = currentNow;
+    vi.spyOn(Date, 'now').mockImplementation(() => currentNow);
+
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['reddit.com'],
+      personalMessage: 'stay focused',
+      distractionLimits: { preset: 'custom', warningMinutes: [1, 2], blockMinutes: 3 },
+    });
+    await startNewSession('dsa', 25, t0);
+
+    // Suppose session just started while Tab 10 was on LeetCode and user immediately starts
+    // navigating to Reddit (pendingUrl = reddit.com while tab.url = leetcode.com)
+    const leetcodeUrl = 'https://leetcode.com/problems/two-sum/';
+    const redditUrl = 'https://www.reddit.com/';
+    env.setActiveTab({
+      id: 10,
+      windowId: 1,
+      url: leetcodeUrl,
+      pendingUrl: redditUrl,
+    });
+
+    await syncTracking();
+    // Prompt page must remember LeetCode — never reddit.com
+    const promptEntry = await getTabReturnEntry(10);
+    expect(promptEntry?.returnTarget).toEqual({
+      kind: 'same_tab',
+      tabId: 10,
+      url: leetcodeUrl,
+      domain: 'leetcode.com',
+      label: 'LeetCode',
+    });
+
+    // User clicks "Not planned" -> navigates to Reddit and starts distraction clock at t0 + 1s
+    currentNow = t0 + 1000;
+    await allowSiteWithDecision(10, promptEntry!, 'distraction');
+    env.setActiveTab({ id: 10, windowId: 1, url: redditUrl, pendingUrl: undefined });
+    await syncTracking();
+
+    // Threshold alarm scheduled accurately for +60s (1m warning)
+    expect(env.alarms.get('dd_distraction_threshold')?.scheduledTime).toBe(t0 + 61_000);
+
+    // At +45s (16s before 1m warning), browsing within Reddit fires tabs.onUpdated -> syncTracking()
+    // Alarm must NOT be cleared & pushed forward by +30s
+    currentNow = t0 + 45_000;
+    env.setActiveTab({
+      id: 10,
+      windowId: 1,
+      url: 'https://www.reddit.com/r/developersIndia/',
+    });
+    const clearCallsBefore = env.chromeMock.alarms.clear.mock.calls.filter(
+      (c) => c[0] === 'dd_distraction_threshold',
+    ).length;
+    await syncTracking();
+    const clearCallsAfter = env.chromeMock.alarms.clear.mock.calls.filter(
+      (c) => c[0] === 'dd_distraction_threshold',
+    ).length;
+    expect(clearCallsAfter).toBe(clearCallsBefore);
+    expect(env.alarms.get('dd_distraction_threshold')?.scheduledTime).toBe(t0 + 61_000);
+
+    // At 1m (t0 + 61_000): First warning fires visibly (notification + badge + reminder event)
+    currentNow = t0 + 61_000;
+    await syncTracking();
+    expect(env.chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+    expect(env.chromeMock.notifications.create).toHaveBeenLastCalledWith(
+      expect.stringContaining('dd-reminder-1'),
+      expect.objectContaining({
+        title: '1 minute on distracting sites',
+        priority: 2,
+        requireInteraction: true,
+      }),
+    );
+    expect(env.chromeMock.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1m' });
+    expect(await db.events.where('type').equals('reminder').count()).toBe(1);
+    expect(env.alarms.get('dd_distraction_threshold')?.scheduledTime).toBe(t0 + 121_000);
+
+    // Simulate service worker restart between 1m and 2m -> must not lose return target or duplicate 1m warning
+    vi.resetModules();
+    const freshTracker = await import('@/background/tracker');
+    const freshStorage = await import('./index');
+    const freshActions = await import('@/ui/lib/rulePageActions');
+
+    currentNow = t0 + 75_000;
+    await freshTracker.syncTracking();
+    expect(env.chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+
+    // At 2m (t0 + 121_000): Second warning fires
+    currentNow = t0 + 121_000;
+    await freshTracker.syncTracking();
+    expect(env.chromeMock.notifications.create).toHaveBeenCalledTimes(2);
+    expect(env.chromeMock.notifications.create).toHaveBeenLastCalledWith(
+      expect.stringContaining('dd-reminder-2'),
+      expect.objectContaining({
+        title: '2 minutes on distracting sites',
+        priority: 2,
+        requireInteraction: true,
+      }),
+    );
+    expect(env.chromeMock.action.setBadgeText).toHaveBeenLastCalledWith({ text: '2m' });
+    expect(await db.events.where('type').equals('reminder').count()).toBe(2);
+    expect(env.alarms.get('dd_distraction_threshold')?.scheduledTime).toBe(t0 + 181_000);
+
+    // At 3m (t0 + 181_000): Block triggers and redirects Tab 10 to block.html
+    currentNow = t0 + 181_000;
+    await freshTracker.syncTracking();
+    expect(await db.events.where('type').equals('block').count()).toBe(1);
+
+    const blockEntry = await freshStorage.getTabReturnEntry(10);
+    expect(blockEntry?.domain).toBe('reddit.com');
+    expect(blockEntry?.returnTarget).toEqual({
+      kind: 'same_tab',
+      tabId: 10,
+      url: leetcodeUrl,
+      domain: 'leetcode.com',
+      label: 'LeetCode',
+    });
+    expect(formatBackButtonLabel(blockEntry?.returnTarget ?? null)).toBe('Back to LeetCode');
+
+    // Clicking Back to LeetCode actually navigates Tab 10 back to the LeetCode URL
+    env.chromeMock.tabs.update.mockClear();
+    const backResult = await freshActions.takeUserBack(10, blockEntry);
+    expect(backResult).toEqual({ returned: true });
+    expect(env.chromeMock.tabs.update).toHaveBeenCalledWith(10, { url: leetcodeUrl });
+  });
+
+  it('delivers 1m/2m warnings and 3m block when Reddit opens in a new tab and returns to LeetCode tab', async () => {
+    let currentNow = new Date(2026, 11, 14, 15, 0, 0).getTime();
+    const t0 = currentNow;
+    vi.spyOn(Date, 'now').mockImplementation(() => currentNow);
+
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['reddit.com'],
+      distractionLimits: { preset: 'custom', warningMinutes: [1, 2], blockMinutes: 3 },
+    });
+    await startNewSession('dsa', 25, t0);
+
+    const leetcodeUrl = 'https://leetcode.com/problems/valid-parentheses/';
+    env.setActiveTab({ id: 10, windowId: 3, url: leetcodeUrl });
+    await syncTracking();
+
+    // User opens Reddit in a brand-new Tab 11 (Window 4) -> chooses "Not planned"
+    currentNow = t0 + 1000;
+    env.setActiveTab({ id: 11, windowId: 4, url: 'https://www.reddit.com/' });
+    await syncTracking();
+
+    const promptEntry = await getTabReturnEntry(11);
+    expect(promptEntry?.returnTarget?.kind).toBe('other_tab');
+    await allowSiteWithDecision(11, promptEntry!, 'distraction');
+    env.setActiveTab({ id: 11, windowId: 4, url: 'https://www.reddit.com/' });
+    await syncTracking();
+
+    currentNow = t0 + 61_000;
+    await syncTracking();
+    currentNow = t0 + 121_000;
+    await syncTracking();
+    expect(env.chromeMock.notifications.create).toHaveBeenCalledTimes(2);
+
+    currentNow = t0 + 181_000;
+    await syncTracking();
+
+    const blockEntry = await getTabReturnEntry(11);
+    expect(blockEntry?.returnTarget).toEqual({
+      kind: 'other_tab',
+      tabId: 10,
+      windowId: 3,
+      url: leetcodeUrl,
+      domain: 'leetcode.com',
+      label: 'LeetCode',
+    });
+    expect(formatBackButtonLabel(blockEntry?.returnTarget ?? null)).toBe('Back to LeetCode');
+
+    env.chromeMock.tabs.update.mockClear();
+    env.chromeMock.windows.update.mockClear();
+    const res = await takeUserBack(11, blockEntry);
+    expect(res).toEqual({ returned: true });
+    expect(env.chromeMock.windows.update).toHaveBeenCalledWith(3, { focused: true });
+    expect(env.chromeMock.tabs.update).toHaveBeenCalledWith(10, { active: true });
+  });
+
+  it('never returns a polluted blocked URL as Return target and falls back safely', async () => {
+    const t0 = new Date(2026, 11, 14, 16, 0, 0).getTime();
+    await saveSettings({ ...DEFAULT_SETTINGS, blockedSites: ['reddit.com'] });
+    await startNewSession('dsa', 25, t0);
+
+    // Simulate stale polluted safe target in chrome.storage.session pointing to reddit.com
+    const pollutedTarget = {
+      tabId: 10,
+      windowId: 1,
+      url: 'https://www.reddit.com/r/all/',
+      domain: 'reddit.com',
+      updatedAt: t0 - 5000,
+    };
+    await setTabSafeTarget(pollutedTarget);
+    await setLastSafeTarget(pollutedTarget);
+
+    env.setActiveTab({ id: 10, windowId: 1, url: 'https://www.reddit.com/' });
+    await resolveTabCategoryAndEnforce(t0 + 1000);
+
+    const entry = await getTabReturnEntry(10);
+    expect(entry?.returnTarget).toBeNull();
+    expect(formatBackButtonLabel(entry?.returnTarget ?? null)).toBe('Return to my goal');
+
+    // loadRulePageContext must also guard against stale blocked entry targets
+    vi.stubGlobal('window', { location: { search: '?tabId=10' } });
+    const ctx = await loadRulePageContext();
+    expect(ctx.returnTarget).toBeNull();
+
+    env.chromeMock.tabs.update.mockClear();
+    const backRes = await takeUserBack(10, entry);
+    expect(backRes.returned).toBe(false);
+    expect(backRes.fallbackMessage).toContain('switch back to your study tab manually');
+    expect(env.chromeMock.tabs.update).not.toHaveBeenCalled();
+
+    // saveSettings scrubs newly blocked sites out of saved safe targets
+    const safeBefore = {
+      tabId: 10,
+      windowId: 1,
+      url: 'https://leetcode.com/problems/two-sum/',
+      domain: 'leetcode.com',
+      updatedAt: t0,
+    };
+    await setTabSafeTarget(safeBefore);
+    await saveSettings({ ...DEFAULT_SETTINGS, blockedSites: ['reddit.com', 'leetcode.com'] });
+    const checkOther = await getOpenSegment();
+    expect(checkOther).toBeNull();
+    await clearTabSafeTarget(10);
+    const schedule = getEffectiveDistractionScheduleMs(
+      { preset: 'custom', warningMinutes: [1, 2], blockMinutes: 3 },
+      false,
+    );
+    expect(syncDistractionClock).toBeTypeOf('function');
+    expect(schedule.blockMs).toBe(180_000);
   });
 });

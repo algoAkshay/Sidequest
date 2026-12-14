@@ -1,5 +1,6 @@
+import { findMatchingBlockedDomain } from '@/core/domain';
 import { getRemainingAllowanceMs } from '@/core/leisure';
-import { type ReturnTarget, formatWebsiteDisplayName } from '@/core/navigation';
+import { type ReturnTarget, formatWebsiteDisplayName, isValidSafeTarget } from '@/core/navigation';
 import type { ActiveSession } from '@/core/session';
 import type { DistractionLimits } from '@/core/settingsRules';
 import { extractTrackedDomain } from '@/core/tracking';
@@ -35,6 +36,7 @@ export interface TakeUserBackResult {
 async function resolveEffectiveReturnTarget(
   tabId: number | null,
   entry: TabReturnEntry | null,
+  blockedSites: readonly string[],
 ): Promise<ReturnTarget | null> {
   if (!entry) {
     return null;
@@ -55,9 +57,37 @@ async function resolveEffectiveReturnTarget(
     }
   }
 
-  if (target?.kind === 'other_tab' && chrome.tabs?.get) {
+  if (
+    !target ||
+    !isValidSafeTarget(
+      {
+        tabId: target.tabId,
+        url: target.url,
+        domain: target.domain,
+        updatedAt: 0,
+      },
+      blockedSites,
+    )
+  ) {
+    return null;
+  }
+
+  if (target.kind === 'other_tab' && chrome.tabs?.get) {
     try {
-      await chrome.tabs.get(target.tabId);
+      const otherTab = await chrome.tabs.get(target.tabId);
+      if (otherTab.url) {
+        const promptPrefix = chrome.runtime.getURL('/prompt.html');
+        const blockPrefix = chrome.runtime.getURL('/block.html');
+        const otherDomain = extractTrackedDomain(otherTab.url);
+        const isRulePage =
+          otherTab.url.startsWith(promptPrefix) || otherTab.url.startsWith(blockPrefix);
+        const isBlocked =
+          otherDomain !== null && findMatchingBlockedDomain(otherDomain, blockedSites) !== null;
+        if (isRulePage || isBlocked) {
+          await clearLastSafeTargetIfTab(target.tabId);
+          return null;
+        }
+      }
     } catch {
       await clearLastSafeTargetIfTab(target.tabId);
       return null;
@@ -85,7 +115,7 @@ export async function loadRulePageContext(): Promise<RulePageContext> {
     tabId !== null ? getTabReturnEntry(tabId) : Promise.resolve(null),
   ]);
 
-  const returnTarget = await resolveEffectiveReturnTarget(tabId, entry);
+  const returnTarget = await resolveEffectiveReturnTarget(tabId, entry, settings.blockedSites);
   const remainingAllowanceMs = getRemainingAllowanceMs(settings.dailyAllowanceMinutes, usage, now);
 
   return {
@@ -111,7 +141,8 @@ export async function takeUserBack(
   tabId: number | null,
   entry: TabReturnEntry | null,
 ): Promise<TakeUserBackResult> {
-  const target = await resolveEffectiveReturnTarget(tabId, entry);
+  const settings = await getSettings();
+  const target = await resolveEffectiveReturnTarget(tabId, entry, settings.blockedSites);
 
   if (tabId !== null) {
     await clearTabDecision(tabId);

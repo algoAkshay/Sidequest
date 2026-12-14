@@ -1,4 +1,4 @@
-import { handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
+import { clearWarningBadge, handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
 import {
   checkAndRunDueSchedules,
   handleScheduleAlarm,
@@ -7,12 +7,14 @@ import {
 import { recoverStaleTracking, syncTracking } from '@/background/tracker';
 import { IDLE_DETECTION_SECONDS } from '@/core/tracking';
 import {
+  clearActiveWarningNotice,
   clearLastSafeTargetIfTab,
   clearTabDecision,
   clearTabReturnEntry,
   clearTabSafeTarget,
   getActiveSession,
   getSettings,
+  pruneBlockedSafeTargets,
 } from '@/storage';
 import { checkExpiredSession, endBreak, endSession } from '@/storage/sessionLifecycle';
 import {
@@ -54,11 +56,12 @@ export default defineBackground(() => {
     void syncTracking();
   });
 
-  chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
     if (
       changeInfo.url !== undefined ||
       changeInfo.audible !== undefined ||
-      changeInfo.status === 'complete'
+      changeInfo.status === 'complete' ||
+      (changeInfo.status === 'loading' && Boolean(tab?.pendingUrl))
     ) {
       void syncTracking();
     }
@@ -114,6 +117,15 @@ export default defineBackground(() => {
 
     if (changes[STORAGE_KEYS.SETTINGS]) {
       void syncIdleInterval();
+      void (async () => {
+        const nextSettings = await getSettings();
+        await pruneBlockedSafeTargets(nextSettings.blockedSites);
+      })();
+    }
+
+    if (changes[STORAGE_KEYS.ACTIVE_SESSION] && !changes[STORAGE_KEYS.ACTIVE_SESSION]?.newValue) {
+      void clearActiveWarningNotice();
+      void clearWarningBadge();
     }
 
     if (
@@ -126,7 +138,20 @@ export default defineBackground(() => {
   });
 
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === HEARTBEAT_ALARM || alarm.name === DISTRACTION_THRESHOLD_ALARM) {
+    if (alarm.name === DISTRACTION_THRESHOLD_ALARM) {
+      void (async () => {
+        // Chrome alarms can fire slightly before scheduledTime; wait tiny jitter so threshold math
+        // triggers at the exact minute instead of rescheduling under MV3's 30s clamp.
+        const earlyMs = alarm.scheduledTime - Date.now();
+        if (earlyMs > 0 && earlyMs <= 2000) {
+          await new Promise((resolve) => setTimeout(resolve, earlyMs + 15));
+        }
+        await syncTracking();
+      })();
+      return;
+    }
+
+    if (alarm.name === HEARTBEAT_ALARM) {
       void syncTracking();
       return;
     }

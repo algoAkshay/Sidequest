@@ -53,7 +53,16 @@ export const SESSION_STORAGE_KEYS = {
   TAB_RETURN_URLS: 'dd_tab_return_urls',
   TAB_SAFE_URLS: 'dd_tab_safe_urls',
   LAST_SAFE_TARGET: 'dd_last_safe_target',
+  ACTIVE_WARNING: 'dd_active_warning',
 } as const;
+
+export interface ActiveWarningNotice {
+  sessionId: string;
+  warningMinutes: number;
+  blockMinutes: number;
+  triggeredAt: number;
+  notificationDelivered: boolean;
+}
 
 export const SESSION_END_ALARM = 'dd_session_end';
 export const HEARTBEAT_ALARM = 'dd_heartbeat';

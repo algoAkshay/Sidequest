@@ -10,7 +10,7 @@ import {
   normalizeLeisureUsage,
 } from '@/core/leisure';
 import type { GoalItem } from '@/core/goals';
-import type { SafeTarget } from '@/core/navigation';
+import { type SafeTarget, isValidSafeTarget } from '@/core/navigation';
 import {
   DEFAULT_DISTRACTION_LIMITS,
   DEFAULT_IDLE_TIMEOUT_MINUTES,
@@ -26,6 +26,7 @@ import type { ActiveSession } from '@/core/session';
 import { extractTrackedDomain } from '@/core/tracking';
 import type { OpenSegment } from '@/core/tracking';
 import {
+  type ActiveWarningNotice,
   DEFAULT_MOTIVATION,
   DEFAULT_SETTINGS,
   SESSION_STORAGE_KEYS,
@@ -131,9 +132,13 @@ export async function getSettings(): Promise<Settings> {
  * Saves extension settings to chrome.storage.local.
  */
 export async function saveSettings(settings: Settings): Promise<void> {
+  const sanitized = sanitizeSettings(settings);
   await chrome.storage.local.set({
-    [STORAGE_KEYS.SETTINGS]: sanitizeSettings(settings),
+    [STORAGE_KEYS.SETTINGS]: sanitized,
   });
+  if (chrome.storage?.session) {
+    await pruneBlockedSafeTargets(sanitized.blockedSites);
+  }
 }
 
 /**
@@ -488,6 +493,88 @@ export async function clearLastSafeTargetIfTab(tabId: number): Promise<void> {
 }
 
 /**
+ * Persists a safe navigation target only if it is a valid http(s) URL that is not blocked.
+ */
+export async function saveSafeNavigationTarget(
+  target: SafeTarget,
+  blockedSites: readonly string[],
+): Promise<boolean> {
+  if (!isValidSafeTarget(target, blockedSites)) {
+    return false;
+  }
+
+  await setTabSafeTarget(target);
+  await setLastSafeTarget(target);
+  return true;
+}
+
+/**
+ * Scrubs any saved safe navigation targets that now match the blocked sites list.
+ */
+export async function pruneBlockedSafeTargets(blockedSites: readonly string[]): Promise<void> {
+  if (!chrome.storage?.session) {
+    return;
+  }
+
+  const map = await getSessionRecordMap<SafeTarget | string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+  let changed = false;
+
+  for (const [key, raw] of Object.entries(map)) {
+    let target: SafeTarget | null = null;
+    if (typeof raw === 'string') {
+      const domain = extractTrackedDomain(raw);
+      if (domain) {
+        target = { tabId: Number(key), url: raw, domain, updatedAt: 0 };
+      }
+    } else if (raw && typeof raw === 'object') {
+      target = raw;
+    }
+
+    if (!isValidSafeTarget(target, blockedSites)) {
+      delete map[key];
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_SAFE_URLS]: map });
+  }
+
+  const lastSafe = await getLastSafeTarget();
+  if (lastSafe && !isValidSafeTarget(lastSafe, blockedSites)) {
+    await clearLastSafeTarget();
+  }
+}
+
+export async function getActiveWarningNotice(): Promise<ActiveWarningNotice | null> {
+  if (!chrome.storage?.session) {
+    return null;
+  }
+  const result = await chrome.storage.session.get(SESSION_STORAGE_KEYS.ACTIVE_WARNING);
+  const raw = result[SESSION_STORAGE_KEYS.ACTIVE_WARNING];
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  return raw as ActiveWarningNotice;
+}
+
+export async function setActiveWarningNotice(notice: ActiveWarningNotice): Promise<void> {
+  if (!chrome.storage?.session) {
+    return;
+  }
+  await chrome.storage.session.set({
+    [SESSION_STORAGE_KEYS.ACTIVE_WARNING]: notice,
+  });
+}
+
+export async function clearActiveWarningNotice(): Promise<void> {
+  if (!chrome.storage?.session) {
+    return;
+  }
+  await chrome.storage.session.remove(SESSION_STORAGE_KEYS.ACTIVE_WARNING);
+}
+
+/**
  * Reads used leisure time for today's local date (YYYY-MM-DD).
  * Automatically treats any saved date other than today as 0 used ms.
  */
@@ -528,6 +615,11 @@ export function subscribeToStorageChanges(onChange: () => void): () => void {
   const watchedKeys = new Set<string>(Object.values(STORAGE_KEYS));
 
   const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+    if (areaName === 'session' && SESSION_STORAGE_KEYS.ACTIVE_WARNING in changes) {
+      onChange();
+      return;
+    }
+
     if (areaName !== 'local') {
       return;
     }

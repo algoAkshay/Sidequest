@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   type SafeTarget,
+  extractSafeNavigationUrl,
   formatBackButtonLabel,
   formatWebsiteDisplayName,
+  isValidSafeTarget,
   resolveReturnTarget,
 } from './navigation';
 
@@ -90,6 +92,58 @@ describe('resolveReturnTarget', () => {
         currentTabId: 10,
         sameTabSafe: null,
         lastSafeTarget: leetcodeTarget,
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects blocked domains and extension pages from becoming return targets', () => {
+    const blockedReddit: SafeTarget = {
+      tabId: 10,
+      windowId: 1,
+      url: 'https://www.reddit.com/r/cscareerquestions/',
+      domain: 'reddit.com',
+      updatedAt: 2000,
+    };
+
+    expect(isValidSafeTarget(blockedReddit, ['reddit.com'])).toBe(false);
+    expect(extractSafeNavigationUrl('https://old.reddit.com/', ['reddit.com'])).toBeNull();
+    expect(extractSafeNavigationUrl('chrome-extension://id/block.html?tabId=10', [])).toBeNull();
+    expect(
+      extractSafeNavigationUrl('https://leetcode.com/problems/two-sum/', ['reddit.com']),
+    ).toEqual({
+      url: 'https://leetcode.com/problems/two-sum/',
+      domain: 'leetcode.com',
+    });
+
+    // If sameTabSafe is polluted with reddit.com, reject it and fall back to valid other_tab or null
+    expect(
+      resolveReturnTarget({
+        currentTabId: 10,
+        sameTabSafe: blockedReddit,
+        lastSafeTarget: {
+          tabId: 12,
+          windowId: 2,
+          url: 'https://leetcode.com/problems/two-sum/',
+          domain: 'leetcode.com',
+          updatedAt: 1500,
+        },
+        blockedSites: ['reddit.com'],
+      }),
+    ).toEqual({
+      kind: 'other_tab',
+      tabId: 12,
+      windowId: 2,
+      url: 'https://leetcode.com/problems/two-sum/',
+      domain: 'leetcode.com',
+      label: 'LeetCode',
+    });
+
+    expect(
+      resolveReturnTarget({
+        currentTabId: 10,
+        sameTabSafe: blockedReddit,
+        lastSafeTarget: blockedReddit,
+        blockedSites: ['reddit.com'],
       }),
     ).toBeNull();
   });

@@ -21,6 +21,7 @@ import {
 import {
   getActiveBreak,
   getActiveSession,
+  getActiveWarningNotice,
   getGoals,
   getLeisureUsage,
   getSessionRuleState,
@@ -28,6 +29,7 @@ import {
   saveGoals,
   subscribeToStorageChanges,
 } from '@/storage';
+import type { ActiveWarningNotice } from '@/storage/types';
 import {
   checkExpiredSession,
   endBreak,
@@ -49,6 +51,7 @@ export function PopupApp() {
   const [busy, setBusy] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [activeBreak, setActiveBreak] = useState<ActiveBreak | null>(null);
+  const [activeWarning, setActiveWarning] = useState<ActiveWarningNotice | null>(null);
   const [isSessionBlocked, setIsSessionBlocked] = useState(false);
   const [confirmEarlyEnd, setConfirmEarlyEnd] = useState(false);
   const [earlyEndReason, setEarlyEndReason] = useState('');
@@ -77,17 +80,21 @@ export function PopupApp() {
       loadedBreak = null;
     }
 
-    const [session, settings, usage, goals, ruleState] = await Promise.all([
+    const [session, settings, usage, goals, ruleState, warningNotice] = await Promise.all([
       getActiveSession(),
       getSettings(),
       getLeisureUsage(currentNow),
       getGoals(),
       getSessionRuleState(),
+      getActiveWarningNotice(),
     ]);
 
     setNow(currentNow);
     setActiveSession(session);
     setActiveBreak(loadedBreak);
+    setActiveWarning(
+      session && warningNotice && warningNotice.sessionId === session.id ? warningNotice : null,
+    );
     setIsSessionBlocked(
       Boolean(session && ruleState && ruleState.sessionId === session.id && ruleState.blocked),
     );
@@ -400,6 +407,23 @@ export function PopupApp() {
                   {formatDurationHMS(remainingMs)}
                 </p>
               </div>
+
+              {activeWarning && !isSessionBlocked && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                >
+                  <p className="font-medium">
+                    {activeWarning.warningMinutes}{' '}
+                    {activeWarning.warningMinutes === 1 ? 'minute' : 'minutes'} on distracting sites
+                  </p>
+                  <p className="text-amber-800">
+                    Listed sites will be blocked at {activeWarning.blockMinutes} minutes.
+                    {!activeWarning.notificationDelivered &&
+                      ' Desktop notifications appear disabled in Chrome or Windows.'}
+                  </p>
+                </div>
+              )}
 
               {activeBreak && (
                 <div className="flex items-center justify-between rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5">

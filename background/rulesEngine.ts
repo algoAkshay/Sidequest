@@ -1,6 +1,12 @@
 import { findMatchingBlockedDomain } from '@/core/domain';
 import { getRemainingAllowanceMs } from '@/core/leisure';
-import { type ReturnTarget, type SafeTarget, resolveReturnTarget } from '@/core/navigation';
+import {
+  type ReturnTarget,
+  type SafeTarget,
+  extractSafeNavigationUrl,
+  isValidSafeTarget,
+  resolveReturnTarget,
+} from '@/core/navigation';
 import {
   DEFAULT_DISTRACTION_THRESHOLDS_MS,
   type DistractionScheduleMs,
@@ -11,9 +17,11 @@ import {
 } from '@/core/rules';
 import { type OpenSegment, type SegmentCategory, extractTrackedDomain } from '@/core/tracking';
 import {
+  clearActiveWarningNotice,
   clearLastSafeTarget,
   clearTabDecision,
   clearTabReturnEntry,
+  clearTabSafeTarget,
   getActiveBreak,
   getActiveSession,
   getLastSafeTarget,
@@ -23,6 +31,7 @@ import {
   getTabDecision,
   getTabSafeTarget,
   saveSessionRuleState,
+  setActiveWarningNotice,
   setLastSafeTarget,
   setTabDecision,
   setTabReturnEntry,
@@ -32,17 +41,102 @@ import { db } from '@/storage/db';
 import { endBreak } from '@/storage/sessionLifecycle';
 import { DISTRACTION_THRESHOLD_ALARM } from '@/storage/types';
 
-function notifyUser(idPrefix: string, title: string, message: string): void {
+async function getNotificationPermissionLevel(): Promise<'granted' | 'denied' | 'unknown'> {
+  if (!chrome.notifications?.getPermissionLevel) {
+    return 'unknown';
+  }
+  return new Promise((resolve) => {
+    try {
+      chrome.notifications.getPermissionLevel((level) => {
+        resolve(level === 'denied' ? 'denied' : 'granted');
+      });
+    } catch {
+      resolve('unknown');
+    }
+  });
+}
+
+type NotificationCreateOpts = chrome.notifications.NotificationOptions<true>;
+
+async function notifyUser(
+  idPrefix: string,
+  title: string,
+  message: string,
+  options?: { requireInteraction?: boolean },
+): Promise<boolean> {
   if (!chrome.notifications?.create) {
-    return;
+    return false;
   }
 
-  chrome.notifications.create(`${idPrefix}-${Date.now()}`, {
+  const permission = await getNotificationPermissionLevel();
+  const baseOptions: NotificationCreateOpts = {
     type: 'basic',
     iconUrl: chrome.runtime.getURL('/icon/128.png'),
     title,
     message,
-  });
+    priority: 2,
+    silent: false,
+  };
+
+  const fullOptions: NotificationCreateOpts = options?.requireInteraction
+    ? { ...baseOptions, requireInteraction: true }
+    : baseOptions;
+
+  const tryCreate = async (opts: NotificationCreateOpts) => {
+    const maybePromise = chrome.notifications.create(`${idPrefix}-${Date.now()}`, opts) as unknown;
+    if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+      await maybePromise;
+    }
+    if (chrome.runtime?.lastError) {
+      throw new Error(chrome.runtime.lastError.message ?? 'Notification creation failed.');
+    }
+  };
+
+  try {
+    await tryCreate(fullOptions);
+    return permission !== 'denied';
+  } catch {
+    if (options?.requireInteraction) {
+      try {
+        await tryCreate(baseOptions);
+        return permission !== 'denied';
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+}
+
+export async function setWarningBadge(warnMins: number, blockMins: number): Promise<void> {
+  try {
+    if (chrome.action?.setBadgeBackgroundColor) {
+      await chrome.action.setBadgeBackgroundColor({ color: '#D97706' });
+    }
+    if (chrome.action?.setBadgeText) {
+      await chrome.action.setBadgeText({ text: `${warnMins}m` });
+    }
+    if (chrome.action?.setTitle) {
+      await chrome.action.setTitle({
+        title: `Sidequest warning: ${warnMins} min on distracting sites (block at ${blockMins} min)`,
+      });
+    }
+  } catch {
+    // Ignore badge update failures in minimal environments
+  }
+}
+
+export async function clearWarningBadge(): Promise<void> {
+  try {
+    if (chrome.action?.setBadgeText) {
+      await chrome.action.setBadgeText({ text: '' });
+    }
+    if (chrome.action?.setTitle) {
+      await chrome.action.setTitle({ title: 'Sidequest: stay on your main quest' });
+    }
+  } catch {
+    // Ignore badge cleanup failures in minimal environments
+  }
 }
 
 async function getOrInitRuleState(sessionId: string) {
@@ -55,16 +149,43 @@ async function getOrInitRuleState(sessionId: string) {
   return initial;
 }
 
-async function buildVerifiedReturnTarget(tabId: number): Promise<ReturnTarget | null> {
-  const [sameTabSafe, storedLastSafe] = await Promise.all([
+async function buildVerifiedReturnTarget(
+  tabId: number,
+  blockedSites: readonly string[],
+): Promise<ReturnTarget | null> {
+  const [storedSameTabSafe, storedLastSafe] = await Promise.all([
     getTabSafeTarget(tabId),
     getLastSafeTarget(),
   ]);
 
+  let sameTabSafe = storedSameTabSafe;
+  if (sameTabSafe && !isValidSafeTarget(sameTabSafe, blockedSites)) {
+    await clearTabSafeTarget(tabId);
+    sameTabSafe = null;
+  }
+
   let validLastSafe = storedLastSafe;
+  if (validLastSafe && !isValidSafeTarget(validLastSafe, blockedSites)) {
+    await clearLastSafeTarget();
+    validLastSafe = null;
+  }
+
   if (validLastSafe && validLastSafe.tabId !== tabId && chrome.tabs?.get) {
     try {
-      await chrome.tabs.get(validLastSafe.tabId);
+      const otherTab = await chrome.tabs.get(validLastSafe.tabId);
+      if (otherTab.url) {
+        const promptPrefix = chrome.runtime.getURL('/prompt.html');
+        const blockPrefix = chrome.runtime.getURL('/block.html');
+        const isRulePage =
+          otherTab.url.startsWith(promptPrefix) || otherTab.url.startsWith(blockPrefix);
+        const otherDomain = extractTrackedDomain(otherTab.url);
+        const otherIsBlocked =
+          otherDomain !== null && findMatchingBlockedDomain(otherDomain, blockedSites) !== null;
+        if (isRulePage || otherIsBlocked) {
+          await clearLastSafeTarget();
+          validLastSafe = null;
+        }
+      }
     } catch {
       await clearLastSafeTarget();
       validLastSafe = null;
@@ -75,6 +196,7 @@ async function buildVerifiedReturnTarget(tabId: number): Promise<ReturnTarget | 
     currentTabId: tabId,
     sameTabSafe,
     lastSafeTarget: validLastSafe,
+    blockedSites,
   });
 }
 
@@ -83,10 +205,11 @@ async function redirectTabToRulePage(params: {
   rawUrl: string;
   domain: string;
   blockedDomain: string;
+  blockedSites: readonly string[];
   sessionId: string;
   targetPrefix: string;
 }): Promise<void> {
-  const returnTarget = await buildVerifiedReturnTarget(params.tabId);
+  const returnTarget = await buildVerifiedReturnTarget(params.tabId, params.blockedSites);
   await setTabReturnEntry(params.tabId, {
     returnUrl: params.rawUrl,
     domain: params.domain,
@@ -111,6 +234,8 @@ export async function resolveTabCategoryAndEnforce(
   const activeSession = await getActiveSession();
   if (!activeSession) {
     await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
+    await clearActiveWarningNotice();
+    await clearWarningBadge();
     return { category: 'goal', redirectedToRulePage: false };
   }
 
@@ -120,7 +245,7 @@ export async function resolveTabCategoryAndEnforce(
     const breakResult = await handleBreakEndedOnActiveTab(now);
     activeBreak = null;
     if (breakResult.allowanceExhausted && breakResult.startedDistractionClock) {
-      notifyUser(
+      await notifyUser(
         'dd-allowance-out',
         'Daily break allowance used up',
         'Your break ended and today’s leisure allowance is empty. Distraction clock started.',
@@ -177,10 +302,37 @@ export async function resolveTabCategoryAndEnforce(
       updatedAt: now,
     };
     await setTabSafeTarget(safeTarget);
-    await setLastSafeTarget(safeTarget);
+    if (!tab.incognito && !focusedWindow.incognito) {
+      await setLastSafeTarget(safeTarget);
+    }
     await clearTabDecision(tab.id);
     await clearTabReturnEntry(tab.id);
+    await clearWarningBadge();
     return { category: 'goal', redirectedToRulePage: false };
+  }
+
+  // Capture the prior legitimate URL if the tab is mid-navigation (tab.pendingUrl -> blocked)
+  if (
+    tab.pendingUrl &&
+    tab.url &&
+    tab.url !== tab.pendingUrl &&
+    !tab.url.startsWith(promptPrefix) &&
+    !tab.url.startsWith(blockPrefix)
+  ) {
+    const priorSafe = extractSafeNavigationUrl(tab.url, settings.blockedSites);
+    if (priorSafe) {
+      const priorTarget: SafeTarget = {
+        tabId: tab.id,
+        ...(focusedWindow.id !== undefined ? { windowId: focusedWindow.id } : {}),
+        url: priorSafe.url,
+        domain: priorSafe.domain,
+        updatedAt: now,
+      };
+      await setTabSafeTarget(priorTarget);
+      if (!tab.incognito && !focusedWindow.incognito) {
+        await setLastSafeTarget(priorTarget);
+      }
+    }
   }
 
   if (activeBreak && now < activeBreak.endTime) {
@@ -209,6 +361,7 @@ export async function resolveTabCategoryAndEnforce(
       rawUrl,
       domain,
       blockedDomain,
+      blockedSites: settings.blockedSites,
       sessionId: activeSession.id,
       targetPrefix: blockPrefix,
     });
@@ -221,6 +374,7 @@ export async function resolveTabCategoryAndEnforce(
     rawUrl,
     domain,
     blockedDomain,
+    blockedSites: settings.blockedSites,
     sessionId: activeSession.id,
     targetPrefix: ruleState.blocked ? blockPrefix : promptPrefix,
   });
@@ -277,38 +431,55 @@ export async function syncDistractionClock(
 
   if (evalResult.triggeredWarningMs !== null) {
     const warnMins = Math.round(evalResult.triggeredWarningMs / 60_000);
+    const unit = warnMins === 1 ? 'minute' : 'minutes';
     await db.events.put({
       id: crypto.randomUUID(),
       sessionId,
       type: 'reminder',
       time: now,
     });
-    notifyUser(
+    const delivered = await notifyUser(
       `dd-reminder-${warnMins}`,
-      `${warnMins} minutes on distracting sites`,
+      `${warnMins} ${unit} on distracting sites`,
       `Reminder: listed sites will be blocked at ${blockMins} minutes.`,
+      { requireInteraction: true },
     );
+    await setWarningBadge(warnMins, blockMins);
+    await setActiveWarningNotice({
+      sessionId,
+      warningMinutes: warnMins,
+      blockMinutes: blockMins,
+      triggeredAt: now,
+      notificationDelivered: delivered,
+    });
   }
 
   if (evalResult.triggerBlock) {
+    await clearActiveWarningNotice();
+    await clearWarningBadge();
     await db.events.put({
       id: crypto.randomUUID(),
       sessionId,
       type: 'block',
       time: now,
     });
-    notifyUser(
+    await notifyUser(
       'dd-block',
       'Distracting sites blocked',
       `You reached ${blockMins} minutes of distraction in this session.`,
+      { requireInteraction: true },
     );
   }
 
   if (isCountingDistractionNow && !evalResult.triggerBlock && evalResult.msUntilNextThreshold) {
-    await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
-    await chrome.alarms.create(DISTRACTION_THRESHOLD_ALARM, {
-      when: now + evalResult.msUntilNextThreshold,
-    });
+    const desiredWhen = now + evalResult.msUntilNextThreshold;
+    const existingAlarm = await chrome.alarms.get(DISTRACTION_THRESHOLD_ALARM);
+    if (!existingAlarm || Math.abs(existingAlarm.scheduledTime - desiredWhen) > 1500) {
+      await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
+      await chrome.alarms.create(DISTRACTION_THRESHOLD_ALARM, {
+        when: desiredWhen,
+      });
+    }
   } else {
     await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
   }

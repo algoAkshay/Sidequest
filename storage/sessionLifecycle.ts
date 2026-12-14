@@ -21,6 +21,7 @@ import { db } from './db';
 import {
   clearActiveBreak,
   clearActiveSession,
+  clearActiveWarningNotice,
   clearAllTabDecisions,
   clearAllTabReturnEntries,
   clearOpenSegment,
@@ -226,6 +227,7 @@ export async function endSession(options?: {
 
   await clearActiveSession();
   await clearSessionRuleState();
+  await clearActiveWarningNotice();
   await clearSessionAlarm();
   await chrome.alarms.clear(HEARTBEAT_ALARM);
   await chrome.alarms.clear(BREAK_END_ALARM);
