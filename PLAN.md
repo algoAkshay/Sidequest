@@ -40,9 +40,9 @@ Time adds up across all listed sites in a session, so switching sites does not r
 ## 3. Features
 | Area | v1 | Later |
 |---|---|---|
-| Setup | Goal, session length, sites, daily allowance | Schedules, multiple goals |
+| Setup | Multiple goals, schedules, session length, sites, daily allowance | — |
 | Focus | Start, pause, end; prompt, reminders, block | Smarter YouTube handling |
-| Report | Goal, leisure and distraction time; top sites; reminders, blocks, "for my goal" time | Weekly trends |
+| Report | Goal, leisure and distraction time; per-goal totals; weekly trends; top sites; reminders, blocks, "for my goal" time | — |
 | Suggestions | One or two rules after 3 days of data | More patterns |
 | Motivation | XP, level, streak, encouragement, mild penalties | Badges |
 | Data | Delete all data | Export, sync |
@@ -161,3 +161,4 @@ After the step, explain the design choices.
 - 14 December 2026: plan agreed. No code yet. Next: step 1.
 - 14 December 2026: step 1 complete (WXT MV3 setup, pure `core/` logic & tests, `storage/` wrapper, background alarm lifecycle, popup & options UI). Next: step 2.
 - 14 December 2026: steps 2–5 complete (Phases A–D: tracking & Dexie history, prompt/block/break rules & notifications, daily report/XP/streak/suggestions/delete-all-data, Section 10 tests, dev timer switch, icon, PRIVACY.md & store listing). Ready for manual testing & store submission.
+- 14 December 2026: added multiple goals, 7-day weekly trends chart, and recurring schedules (`chrome.alarms`, cross-midnight, overlap rejection, and Delete all data reset).
