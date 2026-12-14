@@ -14,6 +14,7 @@ import {
   isSessionExpired,
   pauseSession,
   resumeSession,
+  validateEarlyEndReason,
 } from '@/core/session';
 import { STALE_HEARTBEAT_THRESHOLD_MS, closeOpenSegment } from '@/core/tracking';
 import { db } from './db';
@@ -29,6 +30,7 @@ import {
   getAllTabReturnEntries,
   getLeisureUsage,
   getOpenSegment,
+  getSessionRuleState,
   getSettings,
   getStoredMotivation,
   recordLeisureBreak,
@@ -175,6 +177,7 @@ export async function endBreak(options?: { now?: number }): Promise<{
 export async function endSession(options?: {
   completed?: boolean;
   now?: number;
+  earlyEndReason?: string;
 }): Promise<FinishedSession | null> {
   const session = await getActiveSession();
   if (!session) {
@@ -186,7 +189,19 @@ export async function endSession(options?: {
   }
 
   const now = options?.now ?? Date.now();
-  const finished = finishSession(session, now, options?.completed);
+  const ruleState = await getSessionRuleState();
+  const isCompleted = options?.completed ?? isSessionExpired(session, now);
+
+  let validatedReason: string | undefined;
+  if (!isCompleted && ruleState?.sessionId === session.id && ruleState.blocked) {
+    const check = validateEarlyEndReason(options?.earlyEndReason ?? '');
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
+    validatedReason = check.reason;
+  }
+
+  const finished = finishSession(session, now, options?.completed, validatedReason);
 
   await endBreak({ now: finished.end });
   await closeAndPersistOpenSegment(finished.end, now);
@@ -285,8 +300,8 @@ export async function startNewSession(
 }
 
 /**
- * Pauses the running session, ends any active break, closes open segment, and clears alarms.
- * Accumulated distraction time and remaining allowance are preserved.
+ * Pauses the running session, freezes countdown and goal time, ends any active break,
+ * and keeps counting distraction time, prompts, and blocks.
  */
 export async function pauseActiveSession(now = Date.now()): Promise<{
   session: ActiveSession | null;
@@ -303,14 +318,15 @@ export async function pauseActiveSession(now = Date.now()): Promise<{
   }
 
   await endBreak({ now });
-  await closeAndPersistOpenSegment(now, now);
+  const open = await getOpenSegment();
+  if (open && open.category !== 'distraction') {
+    await closeAndPersistOpenSegment(now, now);
+  }
 
   const paused = pauseSession(session, now);
   await saveActiveSession(paused);
   await clearSessionAlarm();
-  await chrome.alarms.clear(HEARTBEAT_ALARM);
   await chrome.alarms.clear(BREAK_END_ALARM);
-  await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
 
   return { session: paused, finished: null };
 }

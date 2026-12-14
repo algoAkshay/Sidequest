@@ -92,6 +92,7 @@ describe('buildDailyReport', () => {
     expect(report.blocksCount).toBe(1);
     expect(report.completedSessionsCount).toBe(1);
     expect(report.goalsWorkedOn).toEqual(['Finish report logic']);
+    expect(report.earlyEndedReasons).toEqual([]);
     expect(report.goalBreakdown).toEqual([
       {
         key: 'legacy::Finish report logic',
@@ -124,7 +125,8 @@ describe('buildDailyReport', () => {
           plannedMinutes: 25,
           start: localTime(11, 0),
           end: localTime(11, 25),
-          completed: true,
+          completed: false,
+          earlyEndReason: 'Had to attend meeting',
         },
       ],
       segments: [
@@ -172,6 +174,14 @@ describe('buildDailyReport', () => {
         goalMs: 20 * 60_000,
         distractionMs: 5 * 60_000,
         sessionsCount: 1,
+      },
+    ]);
+    expect(report.earlyEndedReasons).toEqual([
+      {
+        sessionId: 'sess-b',
+        goal: 'Calculus (renamed)',
+        reason: 'Had to attend meeting',
+        endedAt: localTime(11, 25),
       },
     ]);
   });

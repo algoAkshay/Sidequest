@@ -58,7 +58,7 @@ export async function resolveTabCategoryAndEnforce(
   now = Date.now(),
 ): Promise<{ category: SegmentCategory; redirectedToRulePage: boolean }> {
   const activeSession = await getActiveSession();
-  if (!activeSession || activeSession.status !== 'running') {
+  if (!activeSession) {
     await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
     return { category: 'goal', redirectedToRulePage: false };
   }
@@ -88,14 +88,13 @@ export async function resolveTabCategoryAndEnforce(
     !focusedWindow ||
     !focusedWindow.focused ||
     focusedWindow.state === 'minimized' ||
-    focusedWindow.incognito ||
     focusedWindow.id === undefined
   ) {
     return { category: 'goal', redirectedToRulePage: false };
   }
 
   const [tab] = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
-  if (!tab || tab.id === undefined || tab.incognito) {
+  if (!tab || tab.id === undefined) {
     return { category: 'goal', redirectedToRulePage: false };
   }
 
@@ -304,14 +303,13 @@ export async function handleBreakEndedOnActiveTab(now = Date.now()): Promise<{
     !focusedWindow ||
     !focusedWindow.focused ||
     focusedWindow.state === 'minimized' ||
-    focusedWindow.incognito ||
     focusedWindow.id === undefined
   ) {
     return { allowanceExhausted, startedDistractionClock: false };
   }
 
   const [tab] = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
-  if (!tab || tab.id === undefined || tab.incognito) {
+  if (!tab || tab.id === undefined) {
     return { allowanceExhausted, startedDistractionClock: false };
   }
 

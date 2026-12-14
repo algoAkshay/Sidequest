@@ -339,6 +339,23 @@ export function ReportApp() {
                       <div className="text-muted-foreground">Breaks</div>
                     </div>
                   </div>
+
+                  {data.report.earlyEndedReasons.length > 0 && (
+                    <div className="space-y-2 border-t pt-3">
+                      <p className="text-xs font-medium text-slate-700">Ended early after block</p>
+                      <ul className="space-y-1.5">
+                        {data.report.earlyEndedReasons.map((item) => (
+                          <li
+                            key={item.sessionId}
+                            className="rounded-md border border-red-200 bg-red-50/70 px-2.5 py-2 text-xs"
+                          >
+                            <span className="font-medium text-slate-900">{item.goal}:</span>{' '}
+                            <span className="text-slate-700">{item.reason}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>

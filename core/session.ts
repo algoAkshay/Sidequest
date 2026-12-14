@@ -22,9 +22,26 @@ export interface FinishedSession {
   start: number;
   end: number;
   completed: boolean;
+  earlyEndReason?: string;
 }
 
 export type GoalValidationResult = { ok: true; goal: string } | { ok: false; error: string };
+
+/**
+ * Validates that a typed reason is provided when ending a blocked session early.
+ */
+export function validateEarlyEndReason(
+  rawReason: string,
+): { ok: true; reason: string } | { ok: false; error: string } {
+  const reason = rawReason.trim();
+  if (!reason) {
+    return {
+      ok: false,
+      error: 'Enter a reason before ending a session early after a block.',
+    };
+  }
+  return { ok: true, reason };
+}
 
 /**
  * Trims and validates that a session goal is non-empty.
@@ -144,9 +161,11 @@ export function finishSession(
   session: ActiveSession,
   now: number,
   completedOverride?: boolean,
+  earlyEndReason?: string,
 ): FinishedSession {
   const completed = completedOverride ?? isSessionExpired(session, now);
   const end = completed && session.endTime !== null ? Math.min(now, session.endTime) : now;
+  const trimmedReason = !completed ? earlyEndReason?.trim() : undefined;
 
   return {
     id: session.id,
@@ -156,5 +175,6 @@ export function finishSession(
     start: session.start,
     end: Math.max(session.start, end),
     completed,
+    ...(trimmedReason ? { earlyEndReason: trimmedReason } : {}),
   };
 }

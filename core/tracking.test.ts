@@ -68,6 +68,19 @@ describe('shouldTrackSnapshot', () => {
     expect(shouldTrackSnapshot({ ...baseSnapshot, idleState: 'idle', audible: false })).toBe(false);
     expect(shouldTrackSnapshot({ ...baseSnapshot, idleState: 'idle', audible: true })).toBe(true);
   });
+
+  it('freezes goal and leisure time when paused, but keeps counting distraction time', () => {
+    const pausedSnapshot: TrackingSnapshot = {
+      ...baseSnapshot,
+      sessionRunning: false,
+      sessionPaused: true,
+      domain: 'youtube.com',
+    };
+
+    expect(shouldTrackSnapshot(pausedSnapshot, 'goal')).toBe(false);
+    expect(shouldTrackSnapshot(pausedSnapshot, 'leisure')).toBe(false);
+    expect(shouldTrackSnapshot(pausedSnapshot, 'distraction')).toBe(true);
+  });
 });
 
 describe('closeOpenSegment and midnight splitting', () => {

@@ -21,6 +21,12 @@ import {
   validateScheduleCandidate,
 } from '@/core/schedules';
 import {
+  PRESET_BLOCKED_SITES,
+  canChangeDailyAllowance,
+  canRemoveBlockedSite,
+} from '@/core/settingsRules';
+import {
+  getActiveSession,
   getGoals,
   getLeisureUsage,
   getSchedules,
@@ -41,6 +47,7 @@ export function OptionsApp() {
   const defaultScheduleLength = minutesToHoursAndMinutes(DEFAULT_SESSION_MINUTES);
 
   const [loading, setLoading] = useState(true);
+  const [hasActiveSession, setHasActiveSession] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [goals, setGoals] = useState<GoalItem[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
@@ -74,13 +81,16 @@ export function OptionsApp() {
   const [deleting, setDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
-    const [loadedSettings, loadedUsage, loadedGoals, loadedSchedules] = await Promise.all([
-      getSettings(),
-      getLeisureUsage(),
-      getGoals(),
-      getSchedules(),
-    ]);
+    const [loadedSettings, loadedUsage, loadedGoals, loadedSchedules, loadedSession] =
+      await Promise.all([
+        getSettings(),
+        getLeisureUsage(),
+        getGoals(),
+        getSchedules(),
+        getActiveSession(),
+      ]);
     setSettings(loadedSettings);
+    setHasActiveSession(loadedSession !== null);
     setGoals(loadedGoals);
     setSchedules(loadedSchedules);
     setLeisureUsage(loadedUsage);
@@ -134,9 +144,64 @@ export function OptionsApp() {
     setSiteFeedback(`Added ${result.domain}`);
   }
 
+  async function handleAddPreset(domain: string) {
+    setSiteError(null);
+    setSiteFeedback(null);
+
+    const result = addBlockedDomain(domain, settings.blockedSites);
+    if (!result.ok) {
+      setSiteError(result.error);
+      return;
+    }
+
+    const updated: Settings = {
+      ...settings,
+      blockedSites: result.domains,
+    };
+
+    await saveSettings(updated);
+    setSettings(updated);
+    setSiteFeedback(`Added ${result.domain}`);
+  }
+
+  async function handleAddAllPresets() {
+    setSiteError(null);
+    setSiteFeedback(null);
+
+    let nextDomains = [...settings.blockedSites];
+    const added: string[] = [];
+
+    for (const preset of PRESET_BLOCKED_SITES) {
+      const res = addBlockedDomain(preset.domain, nextDomains);
+      if (res.ok) {
+        nextDomains = res.domains;
+        added.push(res.domain);
+      }
+    }
+
+    if (added.length === 0) {
+      return;
+    }
+
+    const updated: Settings = {
+      ...settings,
+      blockedSites: nextDomains,
+    };
+
+    await saveSettings(updated);
+    setSettings(updated);
+    setSiteFeedback(`Added ${added.join(', ')}`);
+  }
+
   async function handleRemoveSite(domainToRemove: string) {
     setSiteError(null);
     setSiteFeedback(null);
+
+    const guard = canRemoveBlockedSite(hasActiveSession);
+    if (!guard.ok) {
+      setSiteError(guard.error);
+      return;
+    }
 
     const updated: Settings = {
       ...settings,
@@ -161,6 +226,16 @@ export function OptionsApp() {
 
     if (!parsed.ok) {
       setAllowanceError(parsed.error);
+      return;
+    }
+
+    const guard = canChangeDailyAllowance(
+      settings.dailyAllowanceMinutes,
+      parsed.totalMinutes,
+      hasActiveSession,
+    );
+    if (!guard.ok) {
+      setAllowanceError(guard.error);
       return;
     }
 
@@ -426,6 +501,50 @@ export function OptionsApp() {
                   </Button>
                 </form>
 
+                <div className="space-y-2 rounded-lg border bg-slate-50/70 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-700">Quick presets</span>
+                    {PRESET_BLOCKED_SITES.some(
+                      (p) => !settings.blockedSites.includes(p.domain),
+                    ) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void handleAddAllPresets()}
+                        className="h-7 px-2 text-xs"
+                      >
+                        Add all presets
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESET_BLOCKED_SITES.map((preset) => {
+                      const alreadyAdded = settings.blockedSites.includes(preset.domain);
+                      return (
+                        <Button
+                          key={preset.domain}
+                          type="button"
+                          size="sm"
+                          variant={alreadyAdded ? 'secondary' : 'outline'}
+                          disabled={alreadyAdded}
+                          onClick={() => void handleAddPreset(preset.domain)}
+                          className="h-7 px-2.5 text-xs"
+                        >
+                          {alreadyAdded ? `✓ ${preset.label}` : `+ ${preset.label}`}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {hasActiveSession && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    A focus session is active. Adding sites is allowed, but removing sites is locked
+                    until the session ends.
+                  </p>
+                )}
+
                 {siteError && (
                   <p role="alert" className="text-xs font-medium text-destructive">
                     {siteError}
@@ -438,7 +557,7 @@ export function OptionsApp() {
 
                 {settings.blockedSites.length === 0 ? (
                   <div className="rounded-lg border border-dashed bg-slate-50/60 px-4 py-6 text-center text-sm text-muted-foreground">
-                    No blocked sites yet. Add distracting domains above.
+                    No blocked sites yet. Use quick presets or add distracting domains above.
                   </div>
                 ) : (
                   <ul className="divide-y rounded-lg border bg-white">
@@ -452,6 +571,12 @@ export function OptionsApp() {
                           type="button"
                           variant="ghost"
                           size="sm"
+                          disabled={hasActiveSession}
+                          title={
+                            hasActiveSession
+                              ? 'Cannot remove sites while a focus session is running or paused'
+                              : undefined
+                          }
                           onClick={() => void handleRemoveSite(domain)}
                           aria-label={`Remove ${domain}`}
                           className="h-8 text-muted-foreground hover:text-destructive"
@@ -463,6 +588,16 @@ export function OptionsApp() {
                     ))}
                   </ul>
                 )}
+
+                <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-slate-700">Tip — Incognito windows:</span> To
+                  apply prompts and blocks in Incognito, open{' '}
+                  <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
+                    chrome://extensions
+                  </code>{' '}
+                  → Digital Discipline → Details → enable <strong>Allow in Incognito</strong>.
+                  Incognito browsing history is never saved.
+                </p>
               </CardContent>
             </Card>
 
@@ -475,6 +610,12 @@ export function OptionsApp() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                {hasActiveSession && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    A focus session is active. Lowering the allowance is allowed, but raising it is
+                    locked until the session ends.
+                  </p>
+                )}
                 <form onSubmit={handleSaveAllowance} className="space-y-4">
                   <div className="grid grid-cols-2 gap-3 sm:max-w-xs">
                     <div className="space-y-1.5">

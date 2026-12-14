@@ -31,6 +31,13 @@ export interface DailyTrendPoint {
   distractionMs: number;
 }
 
+export interface EarlyEndReasonItem {
+  sessionId: string;
+  goal: string;
+  reason: string;
+  endedAt: number;
+}
+
 export interface DailyReportSummary {
   date: string;
   goalMs: number;
@@ -39,6 +46,7 @@ export interface DailyReportSummary {
   distractionMs: number;
   topDistractingSites: SiteDistractionTotal[];
   goalBreakdown: GoalBreakdownItem[];
+  earlyEndedReasons: EarlyEndReasonItem[];
   remindersCount: number;
   blocksCount: number;
   breaksCount: number;
@@ -180,6 +188,14 @@ export function buildDailyReport(params: {
 
   const completedSessionsCount = daySessions.filter((session) => session.completed).length;
   const goalsWorkedOn = Array.from(new Set(daySessions.map((session) => session.goal)));
+  const earlyEndedReasons: EarlyEndReasonItem[] = daySessions
+    .filter((session) => !session.completed && Boolean(session.earlyEndReason?.trim()))
+    .map((session) => ({
+      sessionId: session.id,
+      goal: session.goal,
+      reason: session.earlyEndReason!.trim(),
+      endedAt: session.end,
+    }));
 
   return {
     date: params.date,
@@ -189,6 +205,7 @@ export function buildDailyReport(params: {
     distractionMs,
     topDistractingSites,
     goalBreakdown,
+    earlyEndedReasons,
     remindersCount,
     blocksCount,
     breaksCount,

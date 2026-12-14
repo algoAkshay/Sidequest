@@ -11,12 +11,19 @@ import {
 import { type GoalItem, findOrCreateGoal } from '@/core/goals';
 import { getRemainingAllowanceMs } from '@/core/leisure';
 import { type ActiveBreak, getBreakRemainingMs, isBreakExpired } from '@/core/rules';
-import { type ActiveSession, getRemainingMs, isSessionExpired, validateGoal } from '@/core/session';
+import {
+  type ActiveSession,
+  getRemainingMs,
+  isSessionExpired,
+  validateEarlyEndReason,
+  validateGoal,
+} from '@/core/session';
 import {
   getActiveBreak,
   getActiveSession,
   getGoals,
   getLeisureUsage,
+  getSessionRuleState,
   getSettings,
   saveGoals,
   subscribeToStorageChanges,
@@ -42,6 +49,9 @@ export function PopupApp() {
   const [busy, setBusy] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [activeBreak, setActiveBreak] = useState<ActiveBreak | null>(null);
+  const [isSessionBlocked, setIsSessionBlocked] = useState(false);
+  const [confirmEarlyEnd, setConfirmEarlyEnd] = useState(false);
+  const [earlyEndReason, setEarlyEndReason] = useState('');
   const [savedGoals, setSavedGoals] = useState<GoalItem[]>([]);
   const [selectedGoalId, setSelectedGoalId] = useState<string>('');
   const [blockedCount, setBlockedCount] = useState(0);
@@ -67,16 +77,24 @@ export function PopupApp() {
       loadedBreak = null;
     }
 
-    const [session, settings, usage, goals] = await Promise.all([
+    const [session, settings, usage, goals, ruleState] = await Promise.all([
       getActiveSession(),
       getSettings(),
       getLeisureUsage(currentNow),
       getGoals(),
+      getSessionRuleState(),
     ]);
 
     setNow(currentNow);
     setActiveSession(session);
     setActiveBreak(loadedBreak);
+    setIsSessionBlocked(
+      Boolean(session && ruleState && ruleState.sessionId === session.id && ruleState.blocked),
+    );
+    if (!session) {
+      setConfirmEarlyEnd(false);
+      setEarlyEndReason('');
+    }
     setSavedGoals(goals);
     setBlockedCount(settings.blockedSites.length);
     setRemainingAllowanceMs(
@@ -270,11 +288,33 @@ export function PopupApp() {
 
   async function handleEnd() {
     setError(null);
+
+    if (isSessionBlocked && !confirmEarlyEnd) {
+      setConfirmEarlyEnd(true);
+      return;
+    }
+
+    let validatedReason: string | undefined;
+    if (isSessionBlocked) {
+      const check = validateEarlyEndReason(earlyEndReason);
+      if (!check.ok) {
+        setError(check.error);
+        return;
+      }
+      validatedReason = check.reason;
+    }
+
     setBusy(true);
     try {
-      const finished = await endSession({ completed: false });
+      const finished = await endSession({
+        completed: false,
+        ...(validatedReason ? { earlyEndReason: validatedReason } : {}),
+      });
       setActiveSession(null);
       setActiveBreak(null);
+      setIsSessionBlocked(false);
+      setConfirmEarlyEnd(false);
+      setEarlyEndReason('');
       if (finished) {
         setStatusMessage(`Ended early: "${finished.goal}"`);
       }
@@ -490,6 +530,47 @@ export function PopupApp() {
                   <Play className="h-4 w-4" />
                   Start Focus Session
                 </Button>
+              ) : confirmEarlyEnd ? (
+                <div className="space-y-2.5 rounded-lg border border-red-200 bg-red-50 p-3">
+                  <Label htmlFor="early-end-reason" className="text-xs font-medium text-red-950">
+                    This session was blocked. Enter a reason to end it early:
+                  </Label>
+                  <Input
+                    id="early-end-reason"
+                    type="text"
+                    placeholder="e.g. Urgent interruption"
+                    value={earlyEndReason}
+                    onChange={(e) => {
+                      setEarlyEndReason(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="bg-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void handleEnd()}
+                    >
+                      Confirm End
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmEarlyEnd(false);
+                        setEarlyEndReason('');
+                        setError(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   {activeSession.status === 'running' ? (
@@ -526,9 +607,19 @@ export function PopupApp() {
               )}
 
               <div className="flex items-center justify-between border-t pt-2.5 text-xs text-muted-foreground">
-                <span>
-                  {blockedCount} blocked {blockedCount === 1 ? 'site' : 'sites'}
-                </span>
+                {blockedCount === 0 && !activeSession ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenOptions}
+                    className="text-left underline underline-offset-2 hover:text-foreground"
+                  >
+                    0 blocked sites — add presets
+                  </button>
+                ) : (
+                  <span>
+                    {blockedCount} blocked {blockedCount === 1 ? 'site' : 'sites'}
+                  </span>
+                )}
                 <span>Break left: {formatDurationHMS(remainingAllowanceMs)}</span>
               </div>
             </form>

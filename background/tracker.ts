@@ -28,11 +28,10 @@ async function queryIdleState(): Promise<IdleState> {
 
 async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
   const activeSession = await getActiveSession();
-  const sessionRunning = Boolean(activeSession && activeSession.status === 'running');
-
-  if (!sessionRunning || !activeSession) {
+  if (!activeSession) {
     return {
       sessionRunning: false,
+      sessionPaused: false,
       sessionId: null,
       windowFocused: false,
       tabActive: false,
@@ -42,6 +41,9 @@ async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
       domain: null,
     };
   }
+
+  const sessionRunning = activeSession.status === 'running';
+  const sessionPaused = activeSession.status === 'paused';
 
   let focusedWindow: chrome.windows.Window | null = null;
   try {
@@ -56,7 +58,8 @@ async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
 
   if (!windowFocused || focusedWindow?.id === undefined) {
     return {
-      sessionRunning: true,
+      sessionRunning,
+      sessionPaused,
       sessionId: activeSession.id,
       windowFocused: false,
       tabActive: false,
@@ -74,7 +77,8 @@ async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
 
   if (!activeTab) {
     return {
-      sessionRunning: true,
+      sessionRunning,
+      sessionPaused,
       sessionId: activeSession.id,
       windowFocused: true,
       tabActive: false,
@@ -90,7 +94,8 @@ async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
   const rawUrl = activeTab.pendingUrl || activeTab.url;
 
   return {
-    sessionRunning: true,
+    sessionRunning,
+    sessionPaused,
     sessionId: activeSession.id,
     windowFocused: true,
     tabActive: Boolean(activeTab.active),
@@ -177,7 +182,7 @@ export function syncTracking(): Promise<void> {
     }
 
     const activeSession = await getActiveSession();
-    if (activeSession && activeSession.status === 'running') {
+    if (activeSession) {
       const thresholds = getDistractionThresholdsMs(
         import.meta.env.VITE_DEV_FAST_THRESHOLDS === 'true',
       );

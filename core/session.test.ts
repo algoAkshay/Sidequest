@@ -6,6 +6,7 @@ import {
   isSessionExpired,
   pauseSession,
   resumeSession,
+  validateEarlyEndReason,
   validateGoal,
 } from './session';
 
@@ -155,7 +156,7 @@ describe('session timing, pause, resume, and expiry', () => {
 
     // Ending while paused marks completed: false
     const paused = pauseSession(session, t0 + 5 * 60_000);
-    const endedWhilePaused = finishSession(paused, t0 + 40 * 60_000);
+    const endedWhilePaused = finishSession(paused, t0 + 40 * 60_000, false, '  Urgent call  ');
     expect(endedWhilePaused).toEqual({
       id: 's4',
       goal: 'Read paper',
@@ -163,6 +164,10 @@ describe('session timing, pause, resume, and expiry', () => {
       start: t0,
       end: t0 + 40 * 60_000,
       completed: false,
+      earlyEndReason: 'Urgent call',
     });
+
+    expect(validateEarlyEndReason('   ').ok).toBe(false);
+    expect(validateEarlyEndReason('  Done early  ')).toEqual({ ok: true, reason: 'Done early' });
   });
 });

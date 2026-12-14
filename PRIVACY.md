@@ -13,7 +13,7 @@ Digital Discipline is designed to keep all of your data strictly private on your
 ## What is NOT collected
 
 - No full URLs, search queries, form inputs, or page contents are stored in history.
-- No incognito windows or incognito tabs are tracked.
+- No incognito browsing history is ever saved (even if **Allow in Incognito** is enabled in Chrome so prompts and blocks apply in incognito windows).
 - No analytics, telemetry, ads, or third-party trackers are included.
 - No data is ever sent to any external server or third party.
 

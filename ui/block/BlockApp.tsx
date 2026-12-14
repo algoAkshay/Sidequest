@@ -131,7 +131,11 @@ export function BlockApp() {
             Return to my goal
           </Button>
 
-          {hasAllowance ? (
+          {session.status === 'paused' ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              Your session is paused. Resume in the popup to take a designated break.
+            </div>
+          ) : hasAllowance ? (
             <form
               onSubmit={handleBreakSubmit}
               className="space-y-3 rounded-lg border bg-slate-50 p-4"

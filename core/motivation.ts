@@ -5,12 +5,22 @@ import type { SegmentRecord } from './tracking';
 
 export const XP_PER_GOAL_MINUTE = 1;
 export const XP_PER_COMPLETED_SESSION = 20;
+export const MIN_BONUS_SESSION_MINUTES = 25;
 export const XP_PENALTY_PER_BLOCK = 10;
 export const XP_PER_LEVEL = 500;
 
 /**
+ * Returns true only when a session completed and was planned for at least 25 minutes.
+ */
+export function qualifiesForCompletionBonus(
+  session: Pick<FinishedSession, 'completed' | 'plannedMinutes'>,
+): boolean {
+  return session.completed && session.plannedMinutes >= MIN_BONUS_SESSION_MINUTES;
+}
+
+/**
  * Computes net XP delta for a single finished session:
- * 1 XP per goal minute, +20 if completed, -10 per block event.
+ * 1 XP per goal minute, +20 if completed (>= 25 min), -10 per block event.
  */
 export function calculateSessionXpDelta(params: {
   session: FinishedSession;
@@ -22,7 +32,9 @@ export function calculateSessionXpDelta(params: {
     .reduce((sum, seg) => sum + Math.max(0, seg.end - seg.start), 0);
 
   const goalMinutes = Math.floor(goalMs / 60_000);
-  const completionBonus = params.session.completed ? XP_PER_COMPLETED_SESSION : 0;
+  const completionBonus = qualifiesForCompletionBonus(params.session)
+    ? XP_PER_COMPLETED_SESSION
+    : 0;
   const blockCount = params.events.filter(
     (evt) => evt.sessionId === params.session.id && evt.type === 'block',
   ).length;
@@ -65,7 +77,7 @@ function shiftLocalDate(dateStr: string, deltaDays: number): string {
  */
 export function calculateStreak(sessions: readonly FinishedSession[], todayDate: string): number {
   const completedDates = new Set(
-    sessions.filter((s) => s.completed).map((s) => formatLocalDate(s.end)),
+    sessions.filter((s) => qualifiesForCompletionBonus(s)).map((s) => formatLocalDate(s.end)),
   );
 
   let cursor = completedDates.has(todayDate) ? todayDate : shiftLocalDate(todayDate, -1);

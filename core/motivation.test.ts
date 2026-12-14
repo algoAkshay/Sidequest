@@ -49,6 +49,50 @@ describe('XP and level rules', () => {
     });
   });
 
+  it('withholds +20 XP bonus and streak credit for completed sessions under 25 minutes', () => {
+    const shortDelta = calculateSessionXpDelta({
+      session: {
+        id: 'short',
+        goal: 'Quick review',
+        plannedMinutes: 15,
+        start: 0,
+        end: 15 * 60_000,
+        completed: true,
+      },
+      segments: [
+        {
+          id: 'seg-short',
+          sessionId: 'short',
+          domain: 'docs.rs',
+          start: 0,
+          end: 15 * 60_000,
+          category: 'goal',
+        },
+      ],
+      events: [],
+    });
+
+    // 15 goal minutes only, no +20 completion bonus
+    expect(shortDelta).toBe(15);
+
+    const dayEnd = (day: number) => new Date(2026, 11, day, 18, 0, 0, 0).getTime();
+    expect(
+      calculateStreak(
+        [
+          {
+            id: 's1',
+            goal: 'Short',
+            plannedMinutes: 24,
+            start: dayEnd(14) - 1000,
+            end: dayEnd(14),
+            completed: true,
+          },
+        ],
+        '2026-12-14',
+      ),
+    ).toBe(0);
+  });
+
   it('never drops XP below 0', () => {
     expect(applyXpDelta(5, -20)).toBe(0);
     expect(getLevelProgress(0)).toEqual({

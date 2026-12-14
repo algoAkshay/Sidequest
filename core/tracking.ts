@@ -24,6 +24,8 @@ export interface OpenSegment {
 
 export interface TrackingSnapshot {
   sessionRunning: boolean;
+  /** When paused, only distraction segments are counted; goal and leisure time freeze. */
+  sessionPaused?: boolean;
   sessionId: string | null;
   windowFocused: boolean;
   tabActive: boolean;
@@ -67,9 +69,18 @@ export function extractTrackedDomain(rawUrl: string | undefined): string | null 
 
 /**
  * Determines whether browser activity should be counted for the given state snapshot.
+ * While paused, only distraction time is counted; goal and leisure time stay frozen.
  */
-export function shouldTrackSnapshot(snapshot: TrackingSnapshot): boolean {
-  if (!snapshot.sessionRunning || !snapshot.sessionId) {
+export function shouldTrackSnapshot(
+  snapshot: TrackingSnapshot,
+  category: SegmentCategory = 'goal',
+): boolean {
+  const hasSession = snapshot.sessionRunning || Boolean(snapshot.sessionPaused);
+  if (!hasSession || !snapshot.sessionId) {
+    return false;
+  }
+
+  if (snapshot.sessionPaused && !snapshot.sessionRunning && category !== 'distraction') {
     return false;
   }
 
@@ -168,7 +179,7 @@ export function reconcileTracking(
   now: number,
   idFactory: () => string,
 ): { nextOpen: OpenSegment | null; closedSegments: SegmentRecord[] } {
-  if (!shouldTrackSnapshot(snapshot)) {
+  if (!shouldTrackSnapshot(snapshot, category)) {
     if (!open) {
       return { nextOpen: null, closedSegments: [] };
     }

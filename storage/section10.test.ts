@@ -1,6 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
+import {
+  handleBreakEndedOnActiveTab,
+  resolveTabCategoryAndEnforce,
+} from '@/background/rulesEngine';
 import {
   checkAndRunDueSchedules,
   handleScheduleAlarm,
@@ -11,12 +14,15 @@ import {
   getActiveSession,
   getGoals,
   getLeisureUsage,
+  getOpenSegment,
   getSchedules,
   getSettings,
   getStoredMotivation,
   getTabDecision,
   saveGoals,
+  saveOpenSegment,
   saveSchedules,
+  saveSessionRuleState,
   saveSettings,
   setTabDecision,
 } from './index';
@@ -294,5 +300,60 @@ describe('Section 10 storage and lifecycle integration', () => {
     const resumedNight = await getActiveSession();
     expect(resumedNight?.goal).toBe('Late Reading');
     expect(resumedNight?.plannedMinutes).toBe(40);
+  });
+
+  it('requires typed reason when ending early after a block and keeps prompts/distraction on pause & incognito', async () => {
+    const t0 = new Date(2026, 11, 14, 15, 0, 0).getTime();
+    await saveSettings({ blockedSites: ['youtube.com'], dailyAllowanceMinutes: 30 });
+    const session = await startNewSession('Focus task', 25, t0);
+
+    // Distraction open segment remains open when paused (only goal/leisure close)
+    await saveOpenSegment({
+      id: 'seg-dist',
+      sessionId: session.id,
+      domain: 'youtube.com',
+      start: t0,
+      lastHeartbeat: t0,
+      category: 'distraction',
+    });
+    await pauseActiveSession(t0 + 60_000);
+    expect(await getOpenSegment()).not.toBeNull();
+
+    // While paused and even in an incognito tab, prompt enforcement still runs
+    env.chromeMock.windows.getLastFocused.mockResolvedValueOnce({
+      id: 2,
+      focused: true,
+      state: 'normal',
+      incognito: true,
+    });
+    env.chromeMock.tabs.query.mockResolvedValueOnce([
+      {
+        id: 77,
+        active: true,
+        incognito: true,
+        url: 'https://www.youtube.com/watch?v=incog',
+      },
+    ]);
+    const enforced = await resolveTabCategoryAndEnforce(t0 + 70_000);
+    expect(enforced.redirectedToRulePage).toBe(true);
+
+    // After a block, ending early without a reason throws; with reason succeeds and saves reason
+    await saveSessionRuleState({
+      sessionId: session.id,
+      reminder1Sent: true,
+      reminder2Sent: true,
+      blocked: true,
+    });
+
+    await expect(endSession({ completed: false, now: t0 + 120_000 })).rejects.toThrow();
+
+    const finished = await endSession({
+      completed: false,
+      now: t0 + 120_000,
+      earlyEndReason: 'Urgent call',
+    });
+    expect(finished?.earlyEndReason).toBe('Urgent call');
+    const saved = await db.sessions.get(session.id);
+    expect(saved?.earlyEndReason).toBe('Urgent call');
   });
 });
