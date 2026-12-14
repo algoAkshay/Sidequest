@@ -1,0 +1,384 @@
+import { Pause, Play, Settings as SettingsIcon, Square } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_SESSION_MINUTES,
+  MAX_DURATION_MINUTES,
+  MIN_SESSION_MINUTES,
+  formatDurationHMS,
+  minutesToHoursAndMinutes,
+  parseHoursAndMinutes,
+} from '@/core/duration';
+import { type ActiveSession, getRemainingMs, isSessionExpired, validateGoal } from '@/core/session';
+import { getActiveSession, getSettings, subscribeToStorageChanges } from '@/storage';
+import {
+  checkExpiredSession,
+  endSession,
+  pauseActiveSession,
+  resumeActiveSession,
+  startNewSession,
+} from '@/storage/sessionLifecycle';
+import { Badge } from '@/ui/components/ui/badge';
+import { Button } from '@/ui/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/ui/components/ui/card';
+import { Input } from '@/ui/components/ui/input';
+import { Label } from '@/ui/components/ui/label';
+
+export function PopupApp() {
+  const defaultLength = minutesToHoursAndMinutes(DEFAULT_SESSION_MINUTES);
+
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [blockedCount, setBlockedCount] = useState(0);
+  const [allowanceMinutes, setAllowanceMinutes] = useState(0);
+
+  const [goalInput, setGoalInput] = useState('');
+  const [hoursInput, setHoursInput] = useState(String(defaultLength.hours));
+  const [minutesInput, setMinutesInput] = useState(String(defaultLength.minutes));
+
+  const [now, setNow] = useState(() => Date.now());
+  const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const expiringRef = useRef(false);
+
+  const syncFromStorage = useCallback(async () => {
+    const expired = await checkExpiredSession();
+    const [session, settings] = await Promise.all([getActiveSession(), getSettings()]);
+    const currentNow = Date.now();
+
+    setNow(currentNow);
+    setActiveSession(session);
+    setBlockedCount(settings.blockedSites.length);
+    setAllowanceMinutes(settings.dailyAllowanceMinutes);
+
+    if (session) {
+      const split = minutesToHoursAndMinutes(session.plannedMinutes);
+      setGoalInput(session.goal);
+      setHoursInput(String(split.hours));
+      setMinutesInput(String(split.minutes));
+    } else if (expired?.completed) {
+      setStatusMessage(`Completed: "${expired.goal}"`);
+    }
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    void (async () => {
+      try {
+        await syncFromStorage();
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    const unsubscribe = subscribeToStorageChanges(() => {
+      void syncFromStorage();
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [syncFromStorage]);
+
+  useEffect(() => {
+    if (!activeSession || activeSession.status !== 'running') {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      const tickNow = Date.now();
+      setNow(tickNow);
+
+      if (isSessionExpired(activeSession, tickNow) && !expiringRef.current) {
+        expiringRef.current = true;
+        void checkExpiredSession(tickNow)
+          .then((finished) => {
+            if (finished?.completed) {
+              setStatusMessage(`Completed: "${finished.goal}"`);
+            }
+            return syncFromStorage();
+          })
+          .finally(() => {
+            expiringRef.current = false;
+          });
+      }
+    }, 250);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [activeSession, syncFromStorage]);
+
+  const isLocked = activeSession !== null;
+
+  const previewDuration = parseHoursAndMinutes(hoursInput, minutesInput, {
+    minMinutes: MIN_SESSION_MINUTES,
+    maxMinutes: MAX_DURATION_MINUTES,
+    label: 'Session length',
+  });
+
+  const remainingMs = activeSession
+    ? getRemainingMs(activeSession, now)
+    : previewDuration.ok
+      ? previewDuration.totalMinutes * 60_000
+      : 0;
+
+  async function handleStart(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setStatusMessage(null);
+
+    const goalResult = validateGoal(goalInput);
+    if (!goalResult.ok) {
+      setError(goalResult.error);
+      return;
+    }
+
+    const lengthResult = parseHoursAndMinutes(hoursInput, minutesInput, {
+      minMinutes: MIN_SESSION_MINUTES,
+      maxMinutes: MAX_DURATION_MINUTES,
+      label: 'Session length',
+    });
+    if (!lengthResult.ok) {
+      setError(lengthResult.error);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const started = await startNewSession(goalResult.goal, lengthResult.totalMinutes);
+      setNow(Date.now());
+      setActiveSession(started);
+      const split = minutesToHoursAndMinutes(started.plannedMinutes);
+      setGoalInput(started.goal);
+      setHoursInput(String(split.hours));
+      setMinutesInput(String(split.minutes));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePause() {
+    setError(null);
+    setStatusMessage(null);
+    setBusy(true);
+    try {
+      const result = await pauseActiveSession();
+      setNow(Date.now());
+      setActiveSession(result.session);
+      if (result.finished?.completed) {
+        setStatusMessage(`Completed: "${result.finished.goal}"`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResume() {
+    setError(null);
+    setStatusMessage(null);
+    setBusy(true);
+    try {
+      const resumed = await resumeActiveSession();
+      setNow(Date.now());
+      setActiveSession(resumed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEnd() {
+    setError(null);
+    setBusy(true);
+    try {
+      const finished = await endSession({ completed: false });
+      setActiveSession(null);
+      if (finished) {
+        setStatusMessage(`Ended early: "${finished.goal}"`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleOpenOptions() {
+    void chrome.runtime.openOptionsPage();
+  }
+
+  const allowanceSplit = minutesToHoursAndMinutes(allowanceMinutes);
+  const allowanceLabel =
+    allowanceSplit.hours > 0
+      ? `${allowanceSplit.hours}h ${allowanceSplit.minutes}m`
+      : `${allowanceSplit.minutes}m`;
+
+  return (
+    <div className="w-[360px] bg-slate-50 p-3">
+      <Card className="border-slate-200 shadow-sm">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+          <div className="flex items-center gap-2">
+            <CardTitle className="text-base font-semibold">Digital Discipline</CardTitle>
+            {activeSession ? (
+              <Badge variant={activeSession.status === 'running' ? 'default' : 'secondary'}>
+                {activeSession.status === 'running' ? 'Focusing' : 'Paused'}
+              </Badge>
+            ) : (
+              <Badge variant="outline">Ready</Badge>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleOpenOptions}
+            className="h-8 px-2 text-xs text-muted-foreground"
+          >
+            <SettingsIcon className="h-3.5 w-3.5" />
+            Options
+          </Button>
+        </CardHeader>
+
+        <CardContent>
+          {loading ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">Loading...</div>
+          ) : (
+            <form onSubmit={handleStart} className="space-y-4">
+              <div className="rounded-lg border bg-slate-50 px-4 py-3 text-center">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Time Left
+                </p>
+                <p
+                  className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-tight text-slate-900"
+                  aria-live="off"
+                >
+                  {formatDurationHMS(remainingMs)}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="session-goal">Goal</Label>
+                <Input
+                  id="session-goal"
+                  type="text"
+                  placeholder="What are you working on?"
+                  value={goalInput}
+                  onChange={(e) => {
+                    setGoalInput(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  readOnly={isLocked}
+                  disabled={isLocked}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Session length (max 24h)</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="session-hours" className="text-xs text-muted-foreground">
+                      Hours
+                    </Label>
+                    <Input
+                      id="session-hours"
+                      type="number"
+                      min={0}
+                      max={24}
+                      step={1}
+                      value={hoursInput}
+                      onChange={(e) => {
+                        setHoursInput(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      readOnly={isLocked}
+                      disabled={isLocked}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="session-minutes" className="text-xs text-muted-foreground">
+                      Minutes
+                    </Label>
+                    <Input
+                      id="session-minutes"
+                      type="number"
+                      min={0}
+                      max={1440}
+                      step={1}
+                      value={minutesInput}
+                      onChange={(e) => {
+                        setMinutesInput(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      readOnly={isLocked}
+                      disabled={isLocked}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {error && (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {error}
+                </p>
+              )}
+
+              {!error && statusMessage && (
+                <p className="text-xs font-medium text-emerald-700">{statusMessage}</p>
+              )}
+
+              {!activeSession ? (
+                <Button type="submit" className="w-full" disabled={busy}>
+                  <Play className="h-4 w-4" />
+                  Start Focus Session
+                </Button>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {activeSession.status === 'running' ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => void handlePause()}
+                      disabled={busy}
+                    >
+                      <Pause className="h-4 w-4" />
+                      Pause
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="default"
+                      onClick={() => void handleResume()}
+                      disabled={busy}
+                    >
+                      <Play className="h-4 w-4" />
+                      Resume
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => void handleEnd()}
+                    disabled={busy}
+                  >
+                    <Square className="h-4 w-4" />
+                    End
+                  </Button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between border-t pt-2.5 text-xs text-muted-foreground">
+                <span>
+                  {blockedCount} blocked {blockedCount === 1 ? 'site' : 'sites'}
+                </span>
+                <span>Allowance: {allowanceLabel}/day</span>
+              </div>
+            </form>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
