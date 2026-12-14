@@ -1,4 +1,4 @@
-import { Coffee, Pause, Play, Settings as SettingsIcon, Square } from 'lucide-react';
+import { BarChart3, Coffee, Pause, Play, Settings as SettingsIcon, Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SESSION_MINUTES,
@@ -256,6 +256,10 @@ export function PopupApp() {
     void chrome.runtime.openOptionsPage();
   }
 
+  function handleOpenReport() {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('/report.html') });
+  }
+
   return (
     <div className="w-[360px] bg-slate-50 p-3">
       <Card className="border-slate-200 shadow-sm">
@@ -270,16 +274,28 @@ export function PopupApp() {
               <Badge variant="outline">Ready</Badge>
             )}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleOpenOptions}
-            className="h-8 px-2 text-xs text-muted-foreground"
-          >
-            <SettingsIcon className="h-3.5 w-3.5" />
-            Options
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleOpenReport}
+              className="h-8 px-2 text-xs text-muted-foreground"
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Report
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleOpenOptions}
+              className="h-8 px-2 text-xs text-muted-foreground"
+            >
+              <SettingsIcon className="h-3.5 w-3.5" />
+              Options
+            </Button>
+          </div>
         </CardHeader>
 
         <CardContent>

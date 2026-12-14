@@ -17,7 +17,18 @@ export const STORAGE_KEYS = {
   OPEN_SEGMENT: 'dd_open_segment',
   ACTIVE_BREAK: 'dd_active_break',
   SESSION_RULE_STATE: 'dd_session_rule_state',
+  MOTIVATION: 'dd_motivation',
 } as const;
+
+export interface StoredMotivation {
+  xp: number;
+  awardedSessionIds: string[];
+}
+
+export const DEFAULT_MOTIVATION: StoredMotivation = {
+  xp: 0,
+  awardedSessionIds: [],
+};
 
 export const SESSION_STORAGE_KEYS = {
   TAB_DECISIONS: 'dd_tab_decisions',

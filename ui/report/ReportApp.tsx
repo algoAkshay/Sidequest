@@ -1,0 +1,345 @@
+import { Award, Flame, Lightbulb, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { formatDurationHMS } from '@/core/duration';
+import { formatLocalDate } from '@/core/leisure';
+import { calculateStreak, getEncouragementMessage, getLevelProgress } from '@/core/motivation';
+import { type DailyReportSummary, buildDailyReport } from '@/core/report';
+import { type Suggestion, countRecordedDays, generateSuggestions } from '@/core/suggestions';
+import { getSettings, getStoredMotivation, subscribeToStorageChanges } from '@/storage';
+import { db } from '@/storage/db';
+import { Badge } from '@/ui/components/ui/badge';
+import { Button } from '@/ui/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/ui/card';
+import { Input } from '@/ui/components/ui/input';
+import { Label } from '@/ui/components/ui/label';
+
+interface ReportData {
+  report: DailyReportSummary;
+  xp: number;
+  level: number;
+  xpIntoLevel: number;
+  xpPerLevel: number;
+  streak: number;
+  encouragement: string;
+  suggestions: Suggestion[];
+  recordedDays: number;
+}
+
+export function ReportApp() {
+  const [selectedDate, setSelectedDate] = useState(() => formatLocalDate(Date.now()));
+  const [data, setData] = useState<ReportData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadReport = useCallback(async () => {
+    const [segments, sessions, events, settings, motivation] = await Promise.all([
+      db.segments.toArray(),
+      db.sessions.toArray(),
+      db.events.toArray(),
+      getSettings(),
+      getStoredMotivation(),
+    ]);
+
+    const today = formatLocalDate(Date.now());
+    const report = buildDailyReport({
+      date: selectedDate,
+      segments,
+      sessions,
+      events,
+      blockedSites: settings.blockedSites,
+    });
+
+    const todayReport =
+      selectedDate === today
+        ? report
+        : buildDailyReport({
+            date: today,
+            segments,
+            sessions,
+            events,
+            blockedSites: settings.blockedSites,
+          });
+
+    const levelProgress = getLevelProgress(motivation.xp);
+    const streak = calculateStreak(sessions, today);
+    const encouragement = getEncouragementMessage({
+      streak,
+      todayCompletedSessions: todayReport.completedSessionsCount,
+      todayBlocks: todayReport.blocksCount,
+    });
+    const recordedDays = countRecordedDays({ segments, sessions });
+    const suggestions = generateSuggestions({ segments, sessions });
+
+    setData({
+      report,
+      xp: motivation.xp,
+      ...levelProgress,
+      streak,
+      encouragement,
+      suggestions,
+      recordedDays,
+    });
+  }, [selectedDate]);
+
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      try {
+        await loadReport();
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    const unsubscribe = subscribeToStorageChanges(() => {
+      void loadReport();
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [loadReport]);
+
+  return (
+    <div className="min-h-screen bg-slate-50 px-4 py-8">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">Daily Report</h1>
+              <Badge variant="outline">Browser time</Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Browser time only — work outside Chrome is not counted. Totals reflect stored session
+              segments.
+            </p>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="report-date" className="text-xs text-muted-foreground">
+                Date
+              </Label>
+              <Input
+                id="report-date"
+                type="date"
+                value={selectedDate}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setSelectedDate(e.target.value);
+                  }
+                }}
+                className="w-40 bg-white"
+              />
+            </div>
+            <Button type="button" variant="outline" size="icon" onClick={() => void loadReport()}>
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          </div>
+        </header>
+
+        {loading || !data ? (
+          <Card>
+            <CardContent className="py-8 text-center text-sm text-muted-foreground">
+              Loading report...
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            <Card className="border-slate-200">
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <Award className="h-5 w-5 text-amber-500" />
+                    Level {data.level}
+                  </CardTitle>
+                  <div className="flex items-center gap-3 text-sm">
+                    <span className="font-mono font-semibold text-slate-900">{data.xp} XP</span>
+                    <Badge variant="secondary" className="gap-1">
+                      <Flame className="h-3.5 w-3.5 text-orange-500" />
+                      {data.streak} day streak
+                    </Badge>
+                  </div>
+                </div>
+                <CardDescription>{data.encouragement}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full bg-slate-900 transition-all"
+                    style={{ width: `${Math.round((data.xpIntoLevel / data.xpPerLevel) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {data.xpIntoLevel} / {data.xpPerLevel} XP to Level {data.level + 1}
+                </p>
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardDescription>Goal browser time</CardDescription>
+                  <CardTitle className="font-mono text-2xl tabular-nums">
+                    {formatDurationHMS(data.report.goalMs)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">
+                  Includes {formatDurationHMS(data.report.forMyGoalMs)} &ldquo;for my goal&rdquo;
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardDescription>Leisure browser time</CardDescription>
+                  <CardTitle className="font-mono text-2xl tabular-nums">
+                    {formatDurationHMS(data.report.leisureMs)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">
+                  {data.report.breaksCount} {data.report.breaksCount === 1 ? 'break' : 'breaks'}{' '}
+                  taken
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardDescription>Distraction browser time</CardDescription>
+                  <CardTitle className="font-mono text-2xl tabular-nums">
+                    {formatDurationHMS(data.report.distractionMs)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">
+                  {data.report.remindersCount}{' '}
+                  {data.report.remindersCount === 1 ? 'reminder' : 'reminders'} ·{' '}
+                  {data.report.blocksCount} {data.report.blocksCount === 1 ? 'block' : 'blocks'}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardDescription>Sessions</CardDescription>
+                  <CardTitle className="font-mono text-2xl tabular-nums">
+                    {data.report.completedSessionsCount} / {data.report.totalSessionsCount}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">
+                  Completed on {data.report.date}
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <ShieldAlert className="h-4 w-4 text-slate-700" />
+                    Top Distracting Sites
+                  </CardTitle>
+                  <CardDescription>Browser time spent unplanned on listed sites</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {data.report.topDistractingSites.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No distracting site time recorded on {data.report.date}.
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {data.report.topDistractingSites.map((site) => (
+                        <li
+                          key={site.domain}
+                          className="flex items-center justify-between py-2 text-sm"
+                        >
+                          <span className="font-medium text-slate-800">{site.domain}</span>
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {formatDurationHMS(site.durationMs)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Goals &amp; Events</CardTitle>
+                  <CardDescription>
+                    Recorded activity on {data.report.date} (browser time)
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {data.report.goalsWorkedOn.length === 0 ? (
+                    <p className="text-muted-foreground">No finished sessions on this date.</p>
+                  ) : (
+                    <ul className="list-disc space-y-1 pl-4 text-slate-800">
+                      {data.report.goalsWorkedOn.map((goal) => (
+                        <li key={goal}>{goal}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2 border-t pt-3 text-center text-xs">
+                    <div className="rounded-md bg-slate-100 p-2">
+                      <div className="font-mono text-base font-semibold text-slate-900">
+                        {data.report.remindersCount}
+                      </div>
+                      <div className="text-muted-foreground">Reminders</div>
+                    </div>
+                    <div className="rounded-md bg-slate-100 p-2">
+                      <div className="font-mono text-base font-semibold text-slate-900">
+                        {data.report.blocksCount}
+                      </div>
+                      <div className="text-muted-foreground">Blocks</div>
+                    </div>
+                    <div className="rounded-md bg-slate-100 p-2">
+                      <div className="font-mono text-base font-semibold text-slate-900">
+                        {data.report.breaksCount}
+                      </div>
+                      <div className="text-muted-foreground">Breaks</div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Lightbulb className="h-4 w-4 text-amber-500" />
+                  Suggestions
+                </CardTitle>
+                <CardDescription>
+                  Rule-based tips generated from your patterns after 3 days of data
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {data.recordedDays < 3 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Suggestions appear after 3 days of recorded data ({data.recordedDays}/3 days
+                    recorded so far).
+                  </p>
+                ) : data.suggestions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No habit adjustments suggested right now. Keep going!
+                  </p>
+                ) : (
+                  <ul className="space-y-3">
+                    {data.suggestions.map((suggestion) => (
+                      <li key={suggestion.id} className="rounded-lg border bg-slate-50 p-3">
+                        <p className="text-sm font-medium text-slate-900">{suggestion.title}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{suggestion.message}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

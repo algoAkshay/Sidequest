@@ -13,10 +13,12 @@ import type { ActiveBreak, SessionRuleState } from '@/core/rules';
 import type { ActiveSession } from '@/core/session';
 import type { OpenSegment } from '@/core/tracking';
 import {
+  DEFAULT_MOTIVATION,
   DEFAULT_SETTINGS,
   SESSION_STORAGE_KEYS,
   STORAGE_KEYS,
   type Settings,
+  type StoredMotivation,
   type TabReturnEntry,
   type TabSiteDecision,
 } from './types';
@@ -172,6 +174,37 @@ export async function saveSessionRuleState(state: SessionRuleState): Promise<voi
  */
 export async function clearSessionRuleState(): Promise<void> {
   await chrome.storage.local.remove(STORAGE_KEYS.SESSION_RULE_STATE);
+}
+
+/**
+ * Reads persisted XP and awarded session IDs from chrome.storage.local.
+ */
+export async function getStoredMotivation(): Promise<StoredMotivation> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.MOTIVATION);
+  const raw = result[STORAGE_KEYS.MOTIVATION];
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_MOTIVATION, awardedSessionIds: [] };
+  }
+
+  const record = raw as Partial<StoredMotivation>;
+  const xp =
+    typeof record.xp === 'number' && Number.isFinite(record.xp) && record.xp >= 0
+      ? Math.floor(record.xp)
+      : 0;
+  const awardedSessionIds = Array.isArray(record.awardedSessionIds)
+    ? record.awardedSessionIds.filter((id): id is string => typeof id === 'string')
+    : [];
+
+  return { xp, awardedSessionIds };
+}
+
+/**
+ * Persists XP and awarded session IDs to chrome.storage.local.
+ */
+export async function saveStoredMotivation(motivation: StoredMotivation): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.MOTIVATION]: motivation,
+  });
 }
 
 async function getSessionRecordMap<T>(key: string): Promise<Record<string, T>> {

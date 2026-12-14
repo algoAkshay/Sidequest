@@ -10,6 +10,7 @@ import {
 } from '@/core/duration';
 import { type LeisureUsage } from '@/core/leisure';
 import { getLeisureUsage, getSettings, saveSettings, subscribeToStorageChanges } from '@/storage';
+import { deleteAllData } from '@/storage/sessionLifecycle';
 import { DEFAULT_SETTINGS, type Settings } from '@/storage/types';
 import { Button } from '@/ui/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/ui/card';
@@ -29,6 +30,9 @@ export function OptionsApp() {
   const [allowanceMinutes, setAllowanceMinutes] = useState('30');
   const [allowanceError, setAllowanceError] = useState<string | null>(null);
   const [allowanceFeedback, setAllowanceFeedback] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteFeedback, setDeleteFeedback] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
     const [loadedSettings, loadedUsage] = await Promise.all([getSettings(), getLeisureUsage()]);
@@ -128,6 +132,23 @@ export function OptionsApp() {
     setAllowanceFeedback(
       `Saved (${normalized.hours}h ${normalized.minutes}m / ${parsed.totalMinutes} min per day)`,
     );
+  }
+
+  async function handleDeleteAllData() {
+    setDeleting(true);
+    try {
+      await deleteAllData();
+      setConfirmDelete(false);
+      setSiteInput('');
+      setSiteError(null);
+      setSiteFeedback(null);
+      setAllowanceError(null);
+      setAllowanceFeedback(null);
+      await loadData();
+      setDeleteFeedback('All data cleared from storage, history, and alarms.');
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -294,6 +315,60 @@ export function OptionsApp() {
                       {formatDurationHMS(leisureUsage.usedMs)}
                     </span>
                   </p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-red-200">
+              <CardHeader>
+                <CardTitle className="text-lg text-destructive">Delete All Data</CardTitle>
+                <CardDescription>
+                  Permanently clears blocked sites, allowance, active sessions, history, XP, streak,
+                  and scheduled alarms.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {!confirmDelete ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => {
+                      setConfirmDelete(true);
+                      setDeleteFeedback(null);
+                    }}
+                  >
+                    Delete all data
+                  </Button>
+                ) : (
+                  <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-3">
+                    <p className="text-xs font-medium text-red-900">
+                      Are you sure? This action cannot be undone.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={deleting}
+                        onClick={() => void handleDeleteAllData()}
+                      >
+                        Yes, delete everything
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={deleting}
+                        onClick={() => setConfirmDelete(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {deleteFeedback && (
+                  <p className="text-xs font-medium text-emerald-700">{deleteFeedback}</p>
                 )}
               </CardContent>
             </Card>

@@ -1,4 +1,5 @@
 import { getRemainingAllowanceMs } from '@/core/leisure';
+import { applyXpDelta, calculateSessionXpDelta } from '@/core/motivation';
 import {
   type ActiveBreak,
   createDesignatedBreak,
@@ -29,10 +30,12 @@ import {
   getLeisureUsage,
   getOpenSegment,
   getSettings,
+  getStoredMotivation,
   recordLeisureBreak,
   saveActiveBreak,
   saveActiveSession,
   saveSessionRuleState,
+  saveStoredMotivation,
 } from './index';
 import {
   BREAK_END_ALARM,
@@ -189,6 +192,23 @@ export async function endSession(options?: {
   await closeAndPersistOpenSegment(finished.end, now);
   await db.sessions.put(finished);
 
+  const motivation = await getStoredMotivation();
+  if (!motivation.awardedSessionIds.includes(finished.id)) {
+    const [sessionSegments, sessionEvents] = await Promise.all([
+      db.segments.where('sessionId').equals(finished.id).toArray(),
+      db.events.where('sessionId').equals(finished.id).toArray(),
+    ]);
+    const delta = calculateSessionXpDelta({
+      session: finished,
+      segments: sessionSegments,
+      events: sessionEvents,
+    });
+    await saveStoredMotivation({
+      xp: applyXpDelta(motivation.xp, delta),
+      awardedSessionIds: [...motivation.awardedSessionIds, finished.id],
+    });
+  }
+
   await clearActiveSession();
   await clearSessionRuleState();
   await clearSessionAlarm();
@@ -199,6 +219,16 @@ export async function endSession(options?: {
   await restorePromptAndBlockTabs();
 
   return finished;
+}
+
+/**
+ * Clears all extension data across chrome.storage, Dexie, and alarms.
+ */
+export async function deleteAllData(): Promise<void> {
+  await chrome.alarms.clearAll();
+  await chrome.storage.local.clear();
+  await chrome.storage.session.clear();
+  await Promise.all([db.segments.clear(), db.sessions.clear(), db.events.clear()]);
 }
 
 /**
