@@ -24,6 +24,13 @@ export interface GoalBreakdownItem {
   sessionsCount: number;
 }
 
+export interface DailyTrendPoint {
+  date: string;
+  goalMs: number;
+  leisureMs: number;
+  distractionMs: number;
+}
+
 export interface DailyReportSummary {
   date: string;
   goalMs: number;
@@ -190,4 +197,59 @@ export function buildDailyReport(params: {
     totalSessionsCount: daySessions.length,
     goalsWorkedOn,
   };
+}
+
+function shiftLocalDate(dateStr: string, deltaDays: number): string {
+  const parts = dateStr.split('-').map(Number);
+  const d = new Date(parts[0]!, (parts[1] ?? 1) - 1, (parts[2] ?? 1) + deltaDays, 12, 0, 0, 0);
+  return formatLocalDate(d.getTime());
+}
+
+/**
+ * Aggregates goal, leisure, and distraction browser time for the last N local days (default 7),
+ * filling days without data as zero.
+ */
+export function buildWeeklyTrends(params: {
+  endDate: string;
+  segments: readonly SegmentRecord[];
+  days?: number;
+}): DailyTrendPoint[] {
+  const count = Math.max(1, params.days ?? 7);
+  const points: DailyTrendPoint[] = [];
+  const byDate = new Map<string, DailyTrendPoint>();
+
+  for (let offset = -(count - 1); offset <= 0; offset += 1) {
+    const date = shiftLocalDate(params.endDate, offset);
+    const point: DailyTrendPoint = {
+      date,
+      goalMs: 0,
+      leisureMs: 0,
+      distractionMs: 0,
+    };
+    points.push(point);
+    byDate.set(date, point);
+  }
+
+  for (const segment of params.segments) {
+    const date = formatLocalDate(segment.start);
+    const target = byDate.get(date);
+    if (!target) {
+      continue;
+    }
+
+    const duration = Math.max(0, segment.end - segment.start);
+    if (duration === 0) {
+      continue;
+    }
+
+    if (segment.category === 'goal') {
+      target.goalMs += duration;
+    } else if (segment.category === 'leisure') {
+      target.leisureMs += duration;
+    } else if (segment.category === 'distraction') {
+      target.distractionMs += duration;
+    }
+  }
+
+  return points;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDailyReport } from './report';
+import { buildDailyReport, buildWeeklyTrends } from './report';
 
 function localTime(hour: number, minute = 0): number {
   return new Date(2026, 11, 14, hour, minute, 0, 0).getTime();
@@ -173,6 +173,73 @@ describe('buildDailyReport', () => {
         distractionMs: 5 * 60_000,
         sessionsCount: 1,
       },
+    ]);
+  });
+});
+
+describe('buildWeeklyTrends', () => {
+  it('returns the last 7 local days with zeroes for days without data', () => {
+    const day = (d: number, hour: number, min = 0) =>
+      new Date(2026, 11, d, hour, min, 0, 0).getTime();
+
+    const trends = buildWeeklyTrends({
+      endDate: '2026-12-14',
+      segments: [
+        // Outside 7-day window (2026-12-07) -> ignored
+        {
+          id: 'old',
+          sessionId: 's0',
+          domain: 'github.com',
+          start: day(7, 10, 0),
+          end: day(7, 10, 30),
+          category: 'goal',
+        },
+        // 2026-12-08 (first day in window)
+        {
+          id: 'd8',
+          sessionId: 's1',
+          domain: 'github.com',
+          start: day(8, 10, 0),
+          end: day(8, 10, 20),
+          category: 'goal',
+        },
+        // 2026-12-12
+        {
+          id: 'd12-l',
+          sessionId: 's2',
+          domain: 'youtube.com',
+          start: day(12, 15, 0),
+          end: day(12, 15, 10),
+          category: 'leisure',
+        },
+        // 2026-12-14
+        {
+          id: 'd14-g',
+          sessionId: 's3',
+          domain: 'docs.rs',
+          start: day(14, 9, 0),
+          end: day(14, 9, 25),
+          category: 'goal',
+        },
+        {
+          id: 'd14-d',
+          sessionId: 's3',
+          domain: 'reddit.com',
+          start: day(14, 9, 25),
+          end: day(14, 9, 30),
+          category: 'distraction',
+        },
+      ],
+    });
+
+    expect(trends).toEqual([
+      { date: '2026-12-08', goalMs: 20 * 60_000, leisureMs: 0, distractionMs: 0 },
+      { date: '2026-12-09', goalMs: 0, leisureMs: 0, distractionMs: 0 },
+      { date: '2026-12-10', goalMs: 0, leisureMs: 0, distractionMs: 0 },
+      { date: '2026-12-11', goalMs: 0, leisureMs: 0, distractionMs: 0 },
+      { date: '2026-12-12', goalMs: 0, leisureMs: 10 * 60_000, distractionMs: 0 },
+      { date: '2026-12-13', goalMs: 0, leisureMs: 0, distractionMs: 0 },
+      { date: '2026-12-14', goalMs: 25 * 60_000, leisureMs: 0, distractionMs: 5 * 60_000 },
     ]);
   });
 });

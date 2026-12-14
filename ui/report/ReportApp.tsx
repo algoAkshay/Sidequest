@@ -3,7 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatDurationHMS } from '@/core/duration';
 import { formatLocalDate } from '@/core/leisure';
 import { calculateStreak, getEncouragementMessage, getLevelProgress } from '@/core/motivation';
-import { type DailyReportSummary, buildDailyReport } from '@/core/report';
+import {
+  type DailyReportSummary,
+  type DailyTrendPoint,
+  buildDailyReport,
+  buildWeeklyTrends,
+} from '@/core/report';
 import { type Suggestion, countRecordedDays, generateSuggestions } from '@/core/suggestions';
 import {
   getActiveSession,
@@ -20,6 +25,7 @@ import { Label } from '@/ui/components/ui/label';
 
 interface ReportData {
   report: DailyReportSummary;
+  weeklyTrends: DailyTrendPoint[];
   xp: number;
   level: number;
   xpIntoLevel: number;
@@ -76,9 +82,14 @@ export function ReportApp() {
     });
     const recordedDays = countRecordedDays({ segments, sessions });
     const suggestions = generateSuggestions({ segments, sessions });
+    const weeklyTrends = buildWeeklyTrends({
+      endDate: selectedDate,
+      segments,
+    });
 
     setData({
       report,
+      weeklyTrends,
       xp: motivation.xp,
       ...levelProgress,
       streak,
@@ -331,6 +342,114 @@ export function ReportApp() {
                 </CardContent>
               </Card>
             </div>
+
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">Weekly Trends (Last 7 Days)</CardTitle>
+                    <CardDescription>
+                      Goal, leisure, and distraction browser time ending {data.report.date}
+                    </CardDescription>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+                      Goal
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-sky-500" />
+                      Leisure
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
+                      Distraction
+                    </span>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {(() => {
+                  const maxBarMs = Math.max(
+                    1,
+                    ...data.weeklyTrends.flatMap((d) => [d.goalMs, d.leisureMs, d.distractionMs]),
+                  );
+                  const formatShortDate = (iso: string) => {
+                    const parts = iso.split('-').map(Number);
+                    const d = new Date(parts[0]!, (parts[1] ?? 1) - 1, parts[2] ?? 1, 12, 0, 0);
+                    return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+                  };
+                  const barHeightPct = (ms: number) =>
+                    ms <= 0 ? 0 : Math.max(4, Math.round((ms / maxBarMs) * 100));
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-7 gap-2 rounded-lg border bg-white p-3">
+                        {data.weeklyTrends.map((day) => (
+                          <div key={day.date} className="flex flex-col items-center gap-1.5">
+                            <div
+                              className="flex h-28 w-full items-end justify-center gap-1 border-b border-slate-200 pb-1"
+                              title={`${day.date}\nGoal: ${formatDurationHMS(day.goalMs)}\nLeisure: ${formatDurationHMS(day.leisureMs)}\nDistraction: ${formatDurationHMS(day.distractionMs)}`}
+                            >
+                              <div
+                                className="w-2.5 rounded-t bg-emerald-500 transition-all"
+                                style={{ height: `${barHeightPct(day.goalMs)}%` }}
+                              />
+                              <div
+                                className="w-2.5 rounded-t bg-sky-500 transition-all"
+                                style={{ height: `${barHeightPct(day.leisureMs)}%` }}
+                              />
+                              <div
+                                className="w-2.5 rounded-t bg-amber-500 transition-all"
+                                style={{ height: `${barHeightPct(day.distractionMs)}%` }}
+                              />
+                            </div>
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                              {formatShortDate(day.date)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b text-muted-foreground">
+                              <th className="py-1.5 font-medium">Day</th>
+                              <th className="py-1.5 text-right font-medium text-emerald-700">
+                                Goal
+                              </th>
+                              <th className="py-1.5 text-right font-medium text-sky-700">
+                                Leisure
+                              </th>
+                              <th className="py-1.5 text-right font-medium text-amber-700">
+                                Distraction
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y font-mono">
+                            {data.weeklyTrends.map((day) => (
+                              <tr key={day.date}>
+                                <td className="py-1.5 font-sans text-slate-700">{day.date}</td>
+                                <td className="py-1.5 text-right text-slate-800">
+                                  {formatDurationHMS(day.goalMs)}
+                                </td>
+                                <td className="py-1.5 text-right text-slate-800">
+                                  {formatDurationHMS(day.leisureMs)}
+                                </td>
+                                <td className="py-1.5 text-right text-slate-800">
+                                  {formatDurationHMS(day.distractionMs)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  );
+                })()}
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader>
