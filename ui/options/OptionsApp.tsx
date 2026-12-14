@@ -1,4 +1,16 @@
-import { CalendarClock, Check, Pencil, Plus, ShieldBan, Target, Trash2, X } from 'lucide-react';
+import {
+  CalendarClock,
+  Check,
+  Clock,
+  MessageSquare,
+  Pencil,
+  Plus,
+  ShieldAlert,
+  ShieldBan,
+  Target,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { addBlockedDomain } from '@/core/domain';
 import {
@@ -21,9 +33,20 @@ import {
   validateScheduleCandidate,
 } from '@/core/schedules';
 import {
+  DISTRACTION_PRESETS,
+  type DistractionPresetId,
+  MAX_DISTRACTION_WARNINGS,
+  MAX_IDLE_TIMEOUT_MINUTES,
+  MAX_PERSONAL_MESSAGE_LENGTH,
+  MIN_IDLE_TIMEOUT_MINUTES,
   PRESET_BLOCKED_SITES,
   canChangeDailyAllowance,
+  canChangeDistractionLimits,
+  canChangeIdleTimeout,
   canRemoveBlockedSite,
+  validateDistractionLimits,
+  validateIdleTimeoutMinutes,
+  validatePersonalMessage,
 } from '@/core/settingsRules';
 import {
   getActiveSession,
@@ -76,6 +99,21 @@ export function OptionsApp() {
   const [allowanceMinutes, setAllowanceMinutes] = useState('30');
   const [allowanceError, setAllowanceError] = useState<string | null>(null);
   const [allowanceFeedback, setAllowanceFeedback] = useState<string | null>(null);
+
+  const [limitsPreset, setLimitsPreset] = useState<DistractionPresetId>('normal');
+  const [warningInputs, setWarningInputs] = useState<string[]>(['5', '10']);
+  const [blockInput, setBlockInput] = useState('15');
+  const [limitsError, setLimitsError] = useState<string | null>(null);
+  const [limitsFeedback, setLimitsFeedback] = useState<string | null>(null);
+
+  const [personalMessageInput, setPersonalMessageInput] = useState('');
+  const [personalMessageError, setPersonalMessageError] = useState<string | null>(null);
+  const [personalMessageFeedback, setPersonalMessageFeedback] = useState<string | null>(null);
+
+  const [idleMinutesInput, setIdleMinutesInput] = useState('1');
+  const [idleError, setIdleError] = useState<string | null>(null);
+  const [idleFeedback, setIdleFeedback] = useState<string | null>(null);
+
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteFeedback, setDeleteFeedback] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -97,6 +135,11 @@ export function OptionsApp() {
     const split = minutesToHoursAndMinutes(loadedSettings.dailyAllowanceMinutes);
     setAllowanceHours(String(split.hours));
     setAllowanceMinutes(String(split.minutes));
+    setLimitsPreset(loadedSettings.distractionLimits.preset);
+    setWarningInputs(loadedSettings.distractionLimits.warningMinutes.map(String));
+    setBlockInput(String(loadedSettings.distractionLimits.blockMinutes));
+    setPersonalMessageInput(loadedSettings.personalMessage);
+    setIdleMinutesInput(String(loadedSettings.idleTimeoutMinutes));
   }, []);
 
   useEffect(() => {
@@ -252,6 +295,136 @@ export function OptionsApp() {
     setAllowanceMinutes(String(normalized.minutes));
     setAllowanceFeedback(
       `Saved (${normalized.hours}h ${normalized.minutes}m / ${parsed.totalMinutes} min per day)`,
+    );
+  }
+
+  async function handleSelectPreset(presetId: DistractionPresetId) {
+    setLimitsError(null);
+    setLimitsFeedback(null);
+
+    const guard = canChangeDistractionLimits(hasActiveSession);
+    if (!guard.ok) {
+      setLimitsError(guard.error);
+      return;
+    }
+
+    if (presetId === 'custom') {
+      setLimitsPreset('custom');
+      const updated: Settings = {
+        ...settings,
+        distractionLimits: {
+          ...settings.distractionLimits,
+          preset: 'custom',
+        },
+      };
+      await saveSettings(updated);
+      setSettings(updated);
+      setLimitsFeedback('Switched to Custom mode.');
+      return;
+    }
+
+    const preset = DISTRACTION_PRESETS[presetId];
+    setLimitsPreset(preset.preset);
+    setWarningInputs(preset.warningMinutes.map(String));
+    setBlockInput(String(preset.blockMinutes));
+
+    const updated: Settings = {
+      ...settings,
+      distractionLimits: {
+        preset: preset.preset,
+        warningMinutes: [...preset.warningMinutes],
+        blockMinutes: preset.blockMinutes,
+      },
+    };
+    await saveSettings(updated);
+    setSettings(updated);
+    setLimitsFeedback(
+      `Saved ${preset.preset} preset (warnings at ${preset.warningMinutes.join(', ')}m, block at ${preset.blockMinutes}m).`,
+    );
+  }
+
+  async function handleSaveDistractionLimits(event: React.FormEvent) {
+    event.preventDefault();
+    setLimitsError(null);
+    setLimitsFeedback(null);
+
+    const guard = canChangeDistractionLimits(hasActiveSession);
+    if (!guard.ok) {
+      setLimitsError(guard.error);
+      return;
+    }
+
+    const validated = validateDistractionLimits(warningInputs, blockInput, limitsPreset);
+    if (!validated.ok) {
+      setLimitsError(validated.error);
+      return;
+    }
+
+    const updated: Settings = {
+      ...settings,
+      distractionLimits: validated.limits,
+    };
+    await saveSettings(updated);
+    setSettings(updated);
+    setLimitsPreset(validated.limits.preset);
+    setWarningInputs(validated.limits.warningMinutes.map(String));
+    setBlockInput(String(validated.limits.blockMinutes));
+    setLimitsFeedback(
+      validated.limits.warningMinutes.length > 0
+        ? `Saved (warnings at ${validated.limits.warningMinutes.join(', ')}m, block at ${validated.limits.blockMinutes}m)`
+        : `Saved (no warnings, block at ${validated.limits.blockMinutes}m)`,
+    );
+  }
+
+  async function handleSavePersonalMessage(event: React.FormEvent) {
+    event.preventDefault();
+    setPersonalMessageError(null);
+    setPersonalMessageFeedback(null);
+
+    const validated = validatePersonalMessage(personalMessageInput);
+    if (!validated.ok) {
+      setPersonalMessageError(validated.error);
+      return;
+    }
+
+    const updated: Settings = {
+      ...settings,
+      personalMessage: validated.message,
+    };
+    await saveSettings(updated);
+    setSettings(updated);
+    setPersonalMessageInput(validated.message);
+    setPersonalMessageFeedback(
+      validated.message ? 'Saved personal message.' : 'Cleared personal message.',
+    );
+  }
+
+  async function handleSaveIdleTimeout(event: React.FormEvent) {
+    event.preventDefault();
+    setIdleError(null);
+    setIdleFeedback(null);
+
+    const guard = canChangeIdleTimeout(hasActiveSession);
+    if (!guard.ok) {
+      setIdleError(guard.error);
+      return;
+    }
+
+    const validated = validateIdleTimeoutMinutes(idleMinutesInput);
+    if (!validated.ok) {
+      setIdleError(validated.error);
+      return;
+    }
+
+    const updated: Settings = {
+      ...settings,
+      idleTimeoutMinutes: validated.minutes,
+    };
+    await saveSettings(updated);
+    setSettings(updated);
+    setIdleMinutesInput(String(validated.minutes));
+    setIdleFeedback(
+      `Saved (${validated.minutes} minute${validated.minutes === 1 ? '' : 's'} of inactivity)`,
     );
   }
 
@@ -435,6 +608,12 @@ export function OptionsApp() {
       setSiteFeedback(null);
       setAllowanceError(null);
       setAllowanceFeedback(null);
+      setLimitsError(null);
+      setLimitsFeedback(null);
+      setPersonalMessageError(null);
+      setPersonalMessageFeedback(null);
+      setIdleError(null);
+      setIdleFeedback(null);
       await loadData();
       setDeleteFeedback('All data cleared from storage, history, and alarms.');
     } finally {
@@ -672,6 +851,265 @@ export function OptionsApp() {
                     </span>
                   </p>
                 )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <ShieldAlert className="h-5 w-5 text-slate-700" />
+                  Distraction Limits
+                </CardTitle>
+                <CardDescription>
+                  Choose a preset or set custom warning and block times (1–1440 whole minutes,
+                  strictly increasing, 0–3 warnings before blocking).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {hasActiveSession && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    A focus session is active. Distraction limits and presets are locked until the
+                    session ends.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'gentle', label: 'Gentle (10, 20, block 30)' },
+                      { id: 'normal', label: 'Normal (5, 10, block 15)' },
+                      { id: 'strict', label: 'Strict (2, 4, block 6)' },
+                      { id: 'custom', label: 'Custom' },
+                    ] as const
+                  ).map((item) => (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      size="sm"
+                      variant={limitsPreset === item.id ? 'default' : 'outline'}
+                      disabled={hasActiveSession}
+                      onClick={() => void handleSelectPreset(item.id)}
+                    >
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
+
+                <form onSubmit={handleSaveDistractionLimits} className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs">Warnings before block (0–3)</Label>
+                      {warningInputs.length < MAX_DISTRACTION_WARNINGS && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={hasActiveSession}
+                          onClick={() => {
+                            setLimitsPreset('custom');
+                            setWarningInputs((prev) => [...prev, '']);
+                            setLimitsError(null);
+                            setLimitsFeedback(null);
+                          }}
+                          className="h-7 px-2 text-xs"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add warning
+                        </Button>
+                      )}
+                    </div>
+
+                    {warningInputs.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No warnings — listed sites will block directly at the block time below.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {warningInputs.map((val, idx) => (
+                          <div key={idx} className="flex items-center gap-2 sm:max-w-xs">
+                            <Label
+                              htmlFor={`warning-min-${idx}`}
+                              className="w-24 shrink-0 text-xs text-muted-foreground"
+                            >
+                              Warning {idx + 1} (min)
+                            </Label>
+                            <Input
+                              id={`warning-min-${idx}`}
+                              type="number"
+                              min={1}
+                              max={1440}
+                              step={1}
+                              disabled={hasActiveSession}
+                              value={val}
+                              onChange={(e) => {
+                                const next = [...warningInputs];
+                                next[idx] = e.target.value;
+                                setWarningInputs(next);
+                                setLimitsPreset('custom');
+                                if (limitsError) setLimitsError(null);
+                                if (limitsFeedback) setLimitsFeedback(null);
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={hasActiveSession}
+                              aria-label={`Remove warning ${idx + 1}`}
+                              onClick={() => {
+                                setWarningInputs((prev) => prev.filter((_, i) => i !== idx));
+                                setLimitsPreset('custom');
+                                setLimitsError(null);
+                                setLimitsFeedback(null);
+                              }}
+                              className="h-8 px-2 text-muted-foreground hover:text-destructive"
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5 sm:max-w-xs">
+                    <Label htmlFor="block-time-minutes">Block time (minutes, required)</Label>
+                    <Input
+                      id="block-time-minutes"
+                      type="number"
+                      min={1}
+                      max={1440}
+                      step={1}
+                      required
+                      disabled={hasActiveSession}
+                      value={blockInput}
+                      onChange={(e) => {
+                        setBlockInput(e.target.value);
+                        setLimitsPreset('custom');
+                        if (limitsError) setLimitsError(null);
+                        if (limitsFeedback) setLimitsFeedback(null);
+                      }}
+                    />
+                  </div>
+
+                  {limitsError && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {limitsError}
+                    </p>
+                  )}
+
+                  {!limitsError && limitsFeedback && (
+                    <p className="text-xs font-medium text-emerald-700">{limitsFeedback}</p>
+                  )}
+
+                  <Button type="submit" disabled={hasActiveSession}>
+                    Save distraction limits
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <MessageSquare className="h-5 w-5 text-slate-700" />
+                  Personal Message
+                </CardTitle>
+                <CardDescription>
+                  Optional reminder shown on the prompt and block pages (max 120 characters).
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSavePersonalMessage} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="personal-message-input">Message</Label>
+                      <span className="text-xs text-muted-foreground">
+                        {personalMessageInput.trim().length} / {MAX_PERSONAL_MESSAGE_LENGTH}
+                      </span>
+                    </div>
+                    <Input
+                      id="personal-message-input"
+                      type="text"
+                      maxLength={MAX_PERSONAL_MESSAGE_LENGTH}
+                      placeholder="e.g. Finish your main quest first — future you will thank you."
+                      value={personalMessageInput}
+                      onChange={(e) => {
+                        setPersonalMessageInput(e.target.value);
+                        if (personalMessageError) setPersonalMessageError(null);
+                        if (personalMessageFeedback) setPersonalMessageFeedback(null);
+                      }}
+                    />
+                  </div>
+
+                  {personalMessageError && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {personalMessageError}
+                    </p>
+                  )}
+
+                  {!personalMessageError && personalMessageFeedback && (
+                    <p className="text-xs font-medium text-emerald-700">
+                      {personalMessageFeedback}
+                    </p>
+                  )}
+
+                  <Button type="submit">Save message</Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Clock className="h-5 w-5 text-slate-700" />
+                  Idle Timeout
+                </CardTitle>
+                <CardDescription>
+                  Minutes of inactivity (with no audio playing) before tracking pauses automatically
+                  (1–10 minutes, default 1).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {hasActiveSession && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    A focus session is active. The idle timeout is locked until the session ends.
+                  </p>
+                )}
+
+                <form onSubmit={handleSaveIdleTimeout} className="space-y-3">
+                  <div className="space-y-1.5 sm:max-w-xs">
+                    <Label htmlFor="idle-timeout-minutes">Idle timeout (minutes)</Label>
+                    <Input
+                      id="idle-timeout-minutes"
+                      type="number"
+                      min={MIN_IDLE_TIMEOUT_MINUTES}
+                      max={MAX_IDLE_TIMEOUT_MINUTES}
+                      step={1}
+                      disabled={hasActiveSession}
+                      value={idleMinutesInput}
+                      onChange={(e) => {
+                        setIdleMinutesInput(e.target.value);
+                        if (idleError) setIdleError(null);
+                        if (idleFeedback) setIdleFeedback(null);
+                      }}
+                    />
+                  </div>
+
+                  {idleError && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {idleError}
+                    </p>
+                  )}
+
+                  {!idleError && idleFeedback && (
+                    <p className="text-xs font-medium text-emerald-700">{idleFeedback}</p>
+                  )}
+
+                  <Button type="submit" disabled={hasActiveSession}>
+                    Save idle timeout
+                  </Button>
+                </form>
               </CardContent>
             </Card>
 

@@ -8,6 +8,7 @@ import {
   getBreakRemainingMs,
   getChargedBreakEndMs,
   getDistractionThresholdsMs,
+  getEffectiveDistractionScheduleMs,
   isBreakExpired,
 } from './rules';
 
@@ -86,6 +87,41 @@ describe('distraction clock 5, 10, 15 minute rules with fake clock', () => {
     const r3 = evaluateDistractionThresholds(state, 3 * 60_000, devThresholds);
     expect(r3.triggerBlock).toBe(true);
     expect(DEFAULT_DISTRACTION_THRESHOLDS_MS.blockMs).toBe(15 * 60_000);
+  });
+
+  it('supports 0 warnings and 3 custom warnings before block', () => {
+    // 0 warnings -> direct block at 10m
+    const zeroSchedule = getEffectiveDistractionScheduleMs(
+      { preset: 'custom', warningMinutes: [], blockMinutes: 10 },
+      false,
+    );
+    let zeroState = createInitialRuleState('s-zero');
+    const beforeZeroBlock = evaluateDistractionThresholds(zeroState, 5 * 60_000, zeroSchedule);
+    expect(beforeZeroBlock.triggeredWarningMs).toBeNull();
+    expect(beforeZeroBlock.triggerBlock).toBe(false);
+    expect(beforeZeroBlock.msUntilNextThreshold).toBe(5 * 60_000);
+    zeroState = beforeZeroBlock.nextState;
+
+    const atZeroBlock = evaluateDistractionThresholds(zeroState, 10 * 60_000, zeroSchedule);
+    expect(atZeroBlock.triggerBlock).toBe(true);
+    expect(atZeroBlock.msUntilNextThreshold).toBeNull();
+
+    // 3 warnings (2, 4, 6) + block at 8m
+    const threeSchedule = getEffectiveDistractionScheduleMs(
+      { preset: 'custom', warningMinutes: [2, 4, 6], blockMinutes: 8 },
+      false,
+    );
+    let threeState = createInitialRuleState('s-three');
+    for (const min of [2, 4, 6]) {
+      const ev = evaluateDistractionThresholds(threeState, min * 60_000, threeSchedule);
+      expect(ev.triggeredWarningMs).toBe(min * 60_000);
+      expect(ev.triggerBlock).toBe(false);
+      threeState = ev.nextState;
+    }
+
+    const evBlock = evaluateDistractionThresholds(threeState, 8 * 60_000, threeSchedule);
+    expect(evBlock.triggerBlock).toBe(true);
+    expect(evBlock.msUntilNextThreshold).toBeNull();
   });
 });
 

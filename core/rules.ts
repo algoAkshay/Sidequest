@@ -1,8 +1,14 @@
 import { getRemainingAllowanceMs, type LeisureUsage } from './leisure';
+import { DEFAULT_DISTRACTION_LIMITS, type DistractionLimits } from './settingsRules';
 
 export interface DistractionThresholdsMs {
   reminder1Ms: number;
   reminder2Ms: number;
+  blockMs: number;
+}
+
+export interface DistractionScheduleMs {
+  warningMs: number[];
   blockMs: number;
 }
 
@@ -25,8 +31,29 @@ export function getDistractionThresholdsMs(useDevFastThresholds: boolean): Distr
   return useDevFastThresholds ? DEV_FAST_THRESHOLDS_MS : DEFAULT_DISTRACTION_THRESHOLDS_MS;
 }
 
+/**
+ * Converts saved distraction limits (or dev fast mode) into millisecond warning and block thresholds.
+ */
+export function getEffectiveDistractionScheduleMs(
+  limits: DistractionLimits = DEFAULT_DISTRACTION_LIMITS,
+  useDevFastThresholds = false,
+): DistractionScheduleMs {
+  if (useDevFastThresholds) {
+    return {
+      warningMs: [DEV_FAST_THRESHOLDS_MS.reminder1Ms, DEV_FAST_THRESHOLDS_MS.reminder2Ms],
+      blockMs: DEV_FAST_THRESHOLDS_MS.blockMs,
+    };
+  }
+
+  return {
+    warningMs: limits.warningMinutes.map((minutes) => minutes * 60_000),
+    blockMs: limits.blockMinutes * 60_000,
+  };
+}
+
 export interface SessionRuleState {
   sessionId: string;
+  sentWarningsMs?: number[];
   reminder1Sent: boolean;
   reminder2Sent: boolean;
   blocked: boolean;
@@ -44,6 +71,7 @@ export type PromptChoice = 'break' | 'goal' | 'distraction' | 'back';
 
 export interface DistractionEvaluation {
   totalDistractionMs: number;
+  triggeredWarningMs: number | null;
   triggerReminder1: boolean;
   triggerReminder2: boolean;
   triggerBlock: boolean;
@@ -57,53 +85,94 @@ export interface DistractionEvaluation {
 export function createInitialRuleState(sessionId: string): SessionRuleState {
   return {
     sessionId,
+    sentWarningsMs: [],
     reminder1Sent: false,
     reminder2Sent: false,
     blocked: false,
   };
 }
 
+function normalizeScheduleMs(
+  thresholds: DistractionThresholdsMs | DistractionScheduleMs,
+): DistractionScheduleMs {
+  if ('warningMs' in thresholds) {
+    return {
+      warningMs: [...thresholds.warningMs].sort((a, b) => a - b),
+      blockMs: thresholds.blockMs,
+    };
+  }
+  return {
+    warningMs: [thresholds.reminder1Ms, thresholds.reminder2Ms],
+    blockMs: thresholds.blockMs,
+  };
+}
+
 /**
- * Evaluates accumulated distraction time against the 5/10/15 minute thresholds.
- * Returns which new reminder or block actions should fire and how long until the next threshold.
+ * Evaluates accumulated distraction time against configured warning (0-3) and block thresholds.
+ * Returns which new warning or block action should fire and how long until the next threshold.
  */
 export function evaluateDistractionThresholds(
   state: SessionRuleState,
   totalDistractionMs: number,
-  thresholds: DistractionThresholdsMs = DEFAULT_DISTRACTION_THRESHOLDS_MS,
+  thresholds: DistractionThresholdsMs | DistractionScheduleMs = DEFAULT_DISTRACTION_THRESHOLDS_MS,
 ): DistractionEvaluation {
   const safeMs = Math.max(0, totalDistractionMs);
+  const schedule = normalizeScheduleMs(thresholds);
 
-  const reachedBlock = safeMs >= thresholds.blockMs;
-  const reachedReminder2 = safeMs >= thresholds.reminder2Ms;
-  const reachedReminder1 = safeMs >= thresholds.reminder1Ms;
+  const sentSet = new Set<number>(state.sentWarningsMs ?? []);
+  if (state.sentWarningsMs === undefined) {
+    if (state.reminder1Sent && schedule.warningMs[0] !== undefined) {
+      sentSet.add(schedule.warningMs[0]);
+    }
+    if (state.reminder2Sent && schedule.warningMs[1] !== undefined) {
+      sentSet.add(schedule.warningMs[1]);
+    }
+  }
 
+  const reachedBlock = safeMs >= schedule.blockMs;
   const triggerBlock = !state.blocked && reachedBlock;
-  // If jumping straight past block (e.g. after sleep), fire block without spamming past reminders
-  const triggerReminder2 = !state.reminder2Sent && reachedReminder2 && !triggerBlock;
-  const triggerReminder1 =
-    !state.reminder1Sent && reachedReminder1 && !triggerReminder2 && !triggerBlock;
+
+  let triggeredWarningMs: number | null = null;
+  const reachedWarnings = schedule.warningMs.filter((ms) => safeMs >= ms);
+
+  if (!triggerBlock) {
+    const newReached = reachedWarnings.filter((ms) => !sentSet.has(ms));
+    if (newReached.length > 0) {
+      triggeredWarningMs = newReached[newReached.length - 1]!;
+    }
+  }
+
+  for (const ms of reachedWarnings) {
+    sentSet.add(ms);
+  }
+
+  const nextSentWarnings = schedule.warningMs.filter((ms) => sentSet.has(ms));
+  const w0 = schedule.warningMs[0];
+  const w1 = schedule.warningMs[1];
 
   const nextState: SessionRuleState = {
     sessionId: state.sessionId,
-    reminder1Sent: state.reminder1Sent || reachedReminder1,
-    reminder2Sent: state.reminder2Sent || reachedReminder2,
+    sentWarningsMs: nextSentWarnings,
+    reminder1Sent: state.reminder1Sent || (w0 !== undefined && sentSet.has(w0)),
+    reminder2Sent: state.reminder2Sent || (w1 !== undefined && sentSet.has(w1)),
     blocked: state.blocked || reachedBlock,
   };
 
   let msUntilNextThreshold: number | null = null;
-  if (!nextState.reminder1Sent) {
-    msUntilNextThreshold = Math.max(1, thresholds.reminder1Ms - safeMs);
-  } else if (!nextState.reminder2Sent) {
-    msUntilNextThreshold = Math.max(1, thresholds.reminder2Ms - safeMs);
-  } else if (!nextState.blocked) {
-    msUntilNextThreshold = Math.max(1, thresholds.blockMs - safeMs);
+  if (!nextState.blocked) {
+    const nextWarningMs = schedule.warningMs.find((ms) => !sentSet.has(ms));
+    if (nextWarningMs !== undefined) {
+      msUntilNextThreshold = Math.max(1, nextWarningMs - safeMs);
+    } else {
+      msUntilNextThreshold = Math.max(1, schedule.blockMs - safeMs);
+    }
   }
 
   return {
     totalDistractionMs: safeMs,
-    triggerReminder1,
-    triggerReminder2,
+    triggeredWarningMs,
+    triggerReminder1: triggeredWarningMs !== null && triggeredWarningMs === w0,
+    triggerReminder2: triggeredWarningMs !== null && triggeredWarningMs === w1,
     triggerBlock,
     nextState,
     msUntilNextThreshold,

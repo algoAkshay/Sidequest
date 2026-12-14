@@ -40,7 +40,7 @@ export function BlockApp() {
     );
   }
 
-  const { tabId, entry, session, remainingAllowanceMs } = context;
+  const { tabId, entry, session, remainingAllowanceMs, personalMessage } = context;
   const hasAllowance = remainingAllowanceMs > 0;
 
   if (!entry || !session) {
@@ -118,6 +118,11 @@ export function BlockApp() {
             Distracting sites are blocked until your session ends. Your goal:{' '}
             <span className="font-medium text-slate-900">{session.goal}</span>
           </CardDescription>
+          {personalMessage && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
+              &ldquo;{personalMessage}&rdquo;
+            </div>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-5">

@@ -1,8 +1,7 @@
 import { resolveTabCategoryAndEnforce, syncDistractionClock } from '@/background/rulesEngine';
-import { getDistractionThresholdsMs } from '@/core/rules';
+import { getEffectiveDistractionScheduleMs } from '@/core/rules';
 import {
   HEARTBEAT_INTERVAL_MINUTES,
-  IDLE_DETECTION_SECONDS,
   type IdleState,
   type TrackingSnapshot,
   closeOpenSegment,
@@ -10,7 +9,13 @@ import {
   reconcileTracking,
   recoverStaleOpenSegment,
 } from '@/core/tracking';
-import { clearOpenSegment, getActiveSession, getOpenSegment, saveOpenSegment } from '@/storage';
+import {
+  clearOpenSegment,
+  getActiveSession,
+  getOpenSegment,
+  getSettings,
+  saveOpenSegment,
+} from '@/storage';
 import { db } from '@/storage/db';
 import { HEARTBEAT_ALARM } from '@/storage/types';
 
@@ -22,8 +27,8 @@ function enqueueTrackingTask(task: () => Promise<void>): Promise<void> {
   return run;
 }
 
-async function queryIdleState(): Promise<IdleState> {
-  return chrome.idle.queryState(IDLE_DETECTION_SECONDS);
+async function queryIdleState(idleTimeoutMinutes: number): Promise<IdleState> {
+  return chrome.idle.queryState(idleTimeoutMinutes * 60);
 }
 
 async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
@@ -89,7 +94,8 @@ async function captureTrackingSnapshot(): Promise<TrackingSnapshot> {
     };
   }
 
-  const idleState = await queryIdleState();
+  const settings = await getSettings();
+  const idleState = await queryIdleState(settings.idleTimeoutMinutes);
   const incognito = Boolean(focusedWindow.incognito || activeTab.incognito);
   const rawUrl = activeTab.pendingUrl || activeTab.url;
 
@@ -183,7 +189,9 @@ export function syncTracking(): Promise<void> {
 
     const activeSession = await getActiveSession();
     if (activeSession) {
-      const thresholds = getDistractionThresholdsMs(
+      const settings = await getSettings();
+      const thresholds = getEffectiveDistractionScheduleMs(
+        settings.distractionLimits,
         import.meta.env.VITE_DEV_FAST_THRESHOLDS === 'true',
       );
       const { triggeredBlock } = await syncDistractionClock(

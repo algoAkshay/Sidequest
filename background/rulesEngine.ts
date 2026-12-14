@@ -2,6 +2,7 @@ import { findMatchingBlockedDomain } from '@/core/domain';
 import { getRemainingAllowanceMs } from '@/core/leisure';
 import {
   DEFAULT_DISTRACTION_THRESHOLDS_MS,
+  type DistractionScheduleMs,
   type DistractionThresholdsMs,
   createInitialRuleState,
   evaluateDistractionThresholds,
@@ -187,7 +188,7 @@ export async function syncDistractionClock(
   sessionId: string,
   openSegment: OpenSegment | null,
   now = Date.now(),
-  thresholds: DistractionThresholdsMs = DEFAULT_DISTRACTION_THRESHOLDS_MS,
+  thresholds: DistractionThresholdsMs | DistractionScheduleMs = DEFAULT_DISTRACTION_THRESHOLDS_MS,
 ): Promise<{ triggeredBlock: boolean }> {
   const ruleState = await getOrInitRuleState(sessionId);
 
@@ -209,7 +210,13 @@ export async function syncDistractionClock(
 
   const evalResult = evaluateDistractionThresholds(ruleState, closedMs + openMs, thresholds);
 
+  const prevSent = ruleState.sentWarningsMs ?? [];
+  const nextSent = evalResult.nextState.sentWarningsMs ?? [];
+  const sentChanged =
+    prevSent.length !== nextSent.length || prevSent.some((val, idx) => val !== nextSent[idx]);
+
   if (
+    sentChanged ||
     evalResult.nextState.reminder1Sent !== ruleState.reminder1Sent ||
     evalResult.nextState.reminder2Sent !== ruleState.reminder2Sent ||
     evalResult.nextState.blocked !== ruleState.blocked
@@ -217,11 +224,11 @@ export async function syncDistractionClock(
     await saveSessionRuleState(evalResult.nextState);
   }
 
-  const r1Mins = Math.round(thresholds.reminder1Ms / 60_000);
-  const r2Mins = Math.round(thresholds.reminder2Ms / 60_000);
-  const blockMins = Math.round(thresholds.blockMs / 60_000);
+  const blockMs = thresholds.blockMs;
+  const blockMins = Math.round(blockMs / 60_000);
 
-  if (evalResult.triggerReminder1) {
+  if (evalResult.triggeredWarningMs !== null) {
+    const warnMins = Math.round(evalResult.triggeredWarningMs / 60_000);
     await db.events.put({
       id: crypto.randomUUID(),
       sessionId,
@@ -229,23 +236,9 @@ export async function syncDistractionClock(
       time: now,
     });
     notifyUser(
-      'dd-reminder-1',
-      `${r1Mins} minutes on distracting sites`,
-      'First reminder: check in with your focus goal.',
-    );
-  }
-
-  if (evalResult.triggerReminder2) {
-    await db.events.put({
-      id: crypto.randomUUID(),
-      sessionId,
-      type: 'reminder',
-      time: now,
-    });
-    notifyUser(
-      'dd-reminder-2',
-      `${r2Mins} minutes on distracting sites`,
-      `Second reminder: listed sites will be blocked at ${blockMins} minutes.`,
+      `dd-reminder-${warnMins}`,
+      `${warnMins} minutes on distracting sites`,
+      `Reminder: listed sites will be blocked at ${blockMins} minutes.`,
     );
   }
 

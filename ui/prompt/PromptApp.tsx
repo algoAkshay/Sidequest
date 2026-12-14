@@ -1,7 +1,7 @@
 import { ArrowLeft, Coffee, Target, Timer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatDurationHMS } from '@/core/duration';
-import { getDistractionThresholdsMs } from '@/core/rules';
+import { getEffectiveDistractionScheduleMs } from '@/core/rules';
 import {
   type RulePageContext,
   allowSiteWithDecision,
@@ -39,14 +39,19 @@ export function PromptApp() {
     );
   }
 
-  const { tabId, entry, session, remainingAllowanceMs } = context;
+  const { tabId, entry, session, remainingAllowanceMs, personalMessage, distractionLimits } =
+    context;
   const hasAllowance = remainingAllowanceMs > 0;
-  const thresholds = getDistractionThresholdsMs(
+  const schedule = getEffectiveDistractionScheduleMs(
+    distractionLimits,
     import.meta.env.VITE_DEV_FAST_THRESHOLDS === 'true',
   );
-  const r1Minutes = Math.round(thresholds.reminder1Ms / 60_000);
-  const r2Minutes = Math.round(thresholds.reminder2Ms / 60_000);
-  const blockMinutes = Math.round(thresholds.blockMs / 60_000);
+  const warningMins = schedule.warningMs.map((ms) => Math.round(ms / 60_000));
+  const blockMinutes = Math.round(schedule.blockMs / 60_000);
+  const distractionSummary =
+    warningMins.length > 0
+      ? `warnings at ${warningMins.join(', ')} min, block at ${blockMinutes} min`
+      : `block at ${blockMinutes} min`;
 
   if (!entry || !session) {
     return (
@@ -113,6 +118,11 @@ export function PromptApp() {
           <CardDescription>
             Current goal: <span className="font-medium text-slate-900">{session.goal}</span>
           </CardDescription>
+          {personalMessage && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
+              &ldquo;{personalMessage}&rdquo;
+            </div>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-5">
@@ -201,8 +211,7 @@ export function PromptApp() {
               <div>
                 <div className="font-medium">Not planned</div>
                 <div className="text-xs font-normal text-muted-foreground">
-                  Opens the site and runs the distraction clock (reminders at {r1Minutes} &amp;{' '}
-                  {r2Minutes} min, block at {blockMinutes} min).
+                  Opens the site and runs the distraction clock ({distractionSummary}).
                 </div>
               </div>
             </Button>

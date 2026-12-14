@@ -34,6 +34,7 @@ import {
   startDesignatedBreak,
   startNewSession,
 } from './sessionLifecycle';
+import { DEFAULT_SETTINGS } from './types';
 
 function createChromeMock() {
   const localStore: Record<string, unknown> = {};
@@ -154,7 +155,11 @@ describe('Section 10 storage and lifecycle integration', () => {
 
   it('asks again when break ends with allowance remaining, or starts distraction clock when empty', async () => {
     const t0 = new Date(2026, 11, 14, 14, 0, 0).getTime();
-    await saveSettings({ blockedSites: ['youtube.com'], dailyAllowanceMinutes: 10 });
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['youtube.com'],
+      dailyAllowanceMinutes: 10,
+    });
     const session = await startNewSession('Read docs', 60, t0);
 
     // Take 5m break out of 10m allowance, then end after 4m -> 6m allowance left -> asks again
@@ -186,7 +191,11 @@ describe('Section 10 storage and lifecycle integration', () => {
 
   it('deletes all data from chrome.storage, Dexie, and alarms', async () => {
     const t0 = new Date(2026, 11, 14, 16, 0, 0).getTime();
-    await saveSettings({ blockedSites: ['youtube.com'], dailyAllowanceMinutes: 45 });
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['youtube.com'],
+      dailyAllowanceMinutes: 45,
+    });
     await saveGoals([{ id: 'g-reset', name: 'Deep focus', createdAt: t0 }]);
     await saveSchedules([
       {
@@ -229,7 +238,7 @@ describe('Section 10 storage and lifecycle integration', () => {
     expect(await db.events.count()).toBe(0);
     expect(await getGoals()).toEqual([]);
     expect(await getSchedules()).toEqual([]);
-    expect(await getSettings()).toEqual({ blockedSites: [], dailyAllowanceMinutes: 30 });
+    expect(await getSettings()).toEqual(DEFAULT_SETTINGS);
     expect((await getLeisureUsage(t0)).usedMs).toBe(0);
   });
 
@@ -304,7 +313,11 @@ describe('Section 10 storage and lifecycle integration', () => {
 
   it('requires typed reason when ending early after a block and keeps prompts/distraction on pause & incognito', async () => {
     const t0 = new Date(2026, 11, 14, 15, 0, 0).getTime();
-    await saveSettings({ blockedSites: ['youtube.com'], dailyAllowanceMinutes: 30 });
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      blockedSites: ['youtube.com'],
+      dailyAllowanceMinutes: 30,
+    });
     const session = await startNewSession('Focus task', 25, t0);
 
     // Distraction open segment remains open when paused (only goal/leisure close)
@@ -355,5 +368,24 @@ describe('Section 10 storage and lifecycle integration', () => {
     expect(finished?.earlyEndReason).toBe('Urgent call');
     const saved = await db.sessions.get(session.id);
     expect(saved?.earlyEndReason).toBe('Urgent call');
+  });
+
+  it('keeps legacy settings working with default distraction limits, personal message, and idle timeout', async () => {
+    env.localStore.dd_settings = {
+      blockedSites: ['reddit.com'],
+      dailyAllowanceMinutes: 45,
+    };
+
+    expect(await getSettings()).toEqual({
+      blockedSites: ['reddit.com'],
+      dailyAllowanceMinutes: 45,
+      distractionLimits: {
+        preset: 'normal',
+        warningMinutes: [5, 10],
+        blockMinutes: 15,
+      },
+      personalMessage: '',
+      idleTimeoutMinutes: 1,
+    });
   });
 });

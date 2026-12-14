@@ -10,6 +10,15 @@ import {
   normalizeLeisureUsage,
 } from '@/core/leisure';
 import type { GoalItem } from '@/core/goals';
+import {
+  DEFAULT_DISTRACTION_LIMITS,
+  DEFAULT_IDLE_TIMEOUT_MINUTES,
+  type DistractionLimits,
+  type DistractionPresetId,
+  validateDistractionLimits,
+  validateIdleTimeoutMinutes,
+  validatePersonalMessage,
+} from '@/core/settingsRules';
 import type { ActiveBreak, SessionRuleState } from '@/core/rules';
 import type { ScheduleItem } from '@/core/schedules';
 import type { ActiveSession } from '@/core/session';
@@ -25,9 +34,53 @@ import {
   type TabSiteDecision,
 } from './types';
 
+function sanitizeDistractionLimits(raw: unknown): DistractionLimits {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_DISTRACTION_LIMITS,
+      warningMinutes: [...DEFAULT_DISTRACTION_LIMITS.warningMinutes],
+    };
+  }
+
+  const candidate = raw as Partial<DistractionLimits>;
+  const warnings = Array.isArray(candidate.warningMinutes) ? candidate.warningMinutes : [];
+  const block = candidate.blockMinutes;
+  const preset: DistractionPresetId =
+    candidate.preset === 'gentle' ||
+    candidate.preset === 'normal' ||
+    candidate.preset === 'strict' ||
+    candidate.preset === 'custom'
+      ? candidate.preset
+      : 'custom';
+
+  if (block === undefined) {
+    return {
+      ...DEFAULT_DISTRACTION_LIMITS,
+      warningMinutes: [...DEFAULT_DISTRACTION_LIMITS.warningMinutes],
+    };
+  }
+
+  const validated = validateDistractionLimits(warnings, block, preset);
+  if (!validated.ok) {
+    return {
+      ...DEFAULT_DISTRACTION_LIMITS,
+      warningMinutes: [...DEFAULT_DISTRACTION_LIMITS.warningMinutes],
+    };
+  }
+
+  return validated.limits;
+}
+
 function sanitizeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_SETTINGS, blockedSites: [] };
+    return {
+      ...DEFAULT_SETTINGS,
+      blockedSites: [],
+      distractionLimits: {
+        ...DEFAULT_DISTRACTION_LIMITS,
+        warningMinutes: [...DEFAULT_DISTRACTION_LIMITS.warningMinutes],
+      },
+    };
   }
 
   const record = raw as Partial<Settings>;
@@ -43,9 +96,24 @@ function sanitizeSettings(raw: unknown): Settings {
       ? record.dailyAllowanceMinutes
       : DEFAULT_ALLOWANCE_MINUTES;
 
+  const distractionLimits = sanitizeDistractionLimits(record.distractionLimits);
+
+  const personalMessageResult =
+    typeof record.personalMessage === 'string'
+      ? validatePersonalMessage(record.personalMessage)
+      : { ok: true as const, message: '' };
+
+  const idleResult =
+    record.idleTimeoutMinutes !== undefined
+      ? validateIdleTimeoutMinutes(record.idleTimeoutMinutes)
+      : { ok: true as const, minutes: DEFAULT_IDLE_TIMEOUT_MINUTES };
+
   return {
     blockedSites: [...blockedSites],
     dailyAllowanceMinutes: allowance,
+    distractionLimits,
+    personalMessage: personalMessageResult.ok ? personalMessageResult.message : '',
+    idleTimeoutMinutes: idleResult.ok ? idleResult.minutes : DEFAULT_IDLE_TIMEOUT_MINUTES,
   };
 }
 

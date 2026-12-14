@@ -1,5 +1,6 @@
 import { getRemainingAllowanceMs } from '@/core/leisure';
 import type { ActiveSession } from '@/core/session';
+import type { DistractionLimits } from '@/core/settingsRules';
 import {
   clearTabDecision,
   clearTabReturnEntry,
@@ -18,6 +19,8 @@ export interface RulePageContext {
   entry: TabReturnEntry | null;
   session: ActiveSession | null;
   remainingAllowanceMs: number;
+  personalMessage: string;
+  distractionLimits: DistractionLimits;
 }
 
 export async function loadRulePageContext(): Promise<RulePageContext> {
@@ -45,6 +48,8 @@ export async function loadRulePageContext(): Promise<RulePageContext> {
     entry,
     session,
     remainingAllowanceMs,
+    personalMessage: settings.personalMessage,
+    distractionLimits: settings.distractionLimits,
   };
 }
 

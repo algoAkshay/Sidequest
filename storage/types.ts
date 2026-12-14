@@ -1,13 +1,27 @@
 import { DEFAULT_ALLOWANCE_MINUTES } from '@/core/duration';
+import {
+  DEFAULT_DISTRACTION_LIMITS,
+  DEFAULT_IDLE_TIMEOUT_MINUTES,
+  type DistractionLimits,
+} from '@/core/settingsRules';
 
 export interface Settings {
   blockedSites: string[];
   dailyAllowanceMinutes: number;
+  distractionLimits: DistractionLimits;
+  personalMessage: string;
+  idleTimeoutMinutes: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   blockedSites: [],
   dailyAllowanceMinutes: DEFAULT_ALLOWANCE_MINUTES,
+  distractionLimits: {
+    ...DEFAULT_DISTRACTION_LIMITS,
+    warningMinutes: [...DEFAULT_DISTRACTION_LIMITS.warningMinutes],
+  },
+  personalMessage: '',
+  idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
 };
 
 export const STORAGE_KEYS = {

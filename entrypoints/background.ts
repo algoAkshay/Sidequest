@@ -11,6 +11,7 @@ import {
   clearTabReturnEntry,
   clearTabSafeUrl,
   getActiveSession,
+  getSettings,
 } from '@/storage';
 import { checkExpiredSession, endBreak, endSession } from '@/storage/sessionLifecycle';
 import {
@@ -24,7 +25,13 @@ import {
 export default defineBackground(() => {
   chrome.idle.setDetectionInterval(IDLE_DETECTION_SECONDS);
 
+  const syncIdleInterval = async () => {
+    const settings = await getSettings();
+    chrome.idle.setDetectionInterval(settings.idleTimeoutMinutes * 60);
+  };
+
   const initialize = async (isBrowserStartup: boolean) => {
+    await syncIdleInterval();
     await recoverStaleTracking(isBrowserStartup);
     await checkExpiredSession();
     await checkAndRunDueSchedules();
@@ -101,6 +108,10 @@ export default defineBackground(() => {
         await syncTracking();
       })();
       return;
+    }
+
+    if (changes[STORAGE_KEYS.SETTINGS]) {
+      void syncIdleInterval();
     }
 
     if (
