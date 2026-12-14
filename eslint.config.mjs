@@ -22,7 +22,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['ui/components/ui/**/*.{ts,tsx}'],
+    files: ['src/ui/components/ui/**/*.{ts,tsx}'],
     rules: {
       'react-refresh/only-export-components': 'off',
     },

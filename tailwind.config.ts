@@ -3,7 +3,7 @@ import tailwindcssAnimate from 'tailwindcss-animate';
 
 const config: Config = {
   darkMode: ['class'],
-  content: ['./entrypoints/**/*.{html,ts,tsx}', './ui/**/*.{ts,tsx}'],
+  content: ['./src/entrypoints/**/*.{html,ts,tsx}', './src/ui/**/*.{ts,tsx}'],
   theme: {
     extend: {
       borderRadius: {
