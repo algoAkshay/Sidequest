@@ -446,11 +446,10 @@ export function OptionsApp() {
     <div className="min-h-screen bg-slate-50 px-4 py-8">
       <div className="mx-auto max-w-2xl space-y-6">
         <header className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Digital Discipline Settings
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Sidequest Settings</h1>
           <p className="text-sm text-muted-foreground">
-            Manage distracting sites and your daily break allowance. All data stays in your browser.
+            Stay on your main quest. Manage distracting sites, goals, schedules, and your daily
+            break allowance. All data stays in your browser.
           </p>
         </header>
 
@@ -595,8 +594,8 @@ export function OptionsApp() {
                   <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
                     chrome://extensions
                   </code>{' '}
-                  → Digital Discipline → Details → enable <strong>Allow in Incognito</strong>.
-                  Incognito browsing history is never saved.
+                  → Sidequest: stay on your main quest → Details → enable{' '}
+                  <strong>Allow in Incognito</strong>. Incognito browsing history is never saved.
                 </p>
               </CardContent>
             </Card>

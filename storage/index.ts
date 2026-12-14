@@ -410,7 +410,7 @@ export async function recordLeisureBreak(
 }
 
 /**
- * Subscribes to changes on Digital Discipline keys in chrome.storage.local.
+ * Subscribes to changes on Sidequest keys in chrome.storage.local.
  */
 export function subscribeToStorageChanges(onChange: () => void): () => void {
   const watchedKeys = new Set<string>(Object.values(STORAGE_KEYS));

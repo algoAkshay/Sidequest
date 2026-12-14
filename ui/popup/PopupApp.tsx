@@ -346,16 +346,19 @@ export function PopupApp() {
   return (
     <div className="w-[360px] bg-slate-50 p-3">
       <Card className="border-slate-200 shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-          <div className="flex items-center gap-2">
-            <CardTitle className="text-base font-semibold">Digital Discipline</CardTitle>
-            {activeSession ? (
-              <Badge variant={activeSession.status === 'running' ? 'default' : 'secondary'}>
-                {activeSession.status === 'running' ? 'Focusing' : 'Paused'}
-              </Badge>
-            ) : (
-              <Badge variant="outline">Ready</Badge>
-            )}
+        <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-base font-semibold">Sidequest</CardTitle>
+              {activeSession ? (
+                <Badge variant={activeSession.status === 'running' ? 'default' : 'secondary'}>
+                  {activeSession.status === 'running' ? 'Focusing' : 'Paused'}
+                </Badge>
+              ) : (
+                <Badge variant="outline">Ready</Badge>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Stay on your main quest</p>
           </div>
           <div className="flex items-center gap-1">
             <Button

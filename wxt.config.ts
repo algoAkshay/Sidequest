@@ -3,8 +3,9 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'Digital Discipline',
-    description: 'Stay focused on your study or work goal.',
+    name: 'Sidequest: stay on your main quest',
+    description:
+      'Stay on your main quest with gentle focus prompts, a daily break allowance, and browser-time reports.',
     version: '0.1.0',
     icons: {
       128: 'icon/128.png',
