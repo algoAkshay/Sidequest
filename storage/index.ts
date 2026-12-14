@@ -11,6 +11,7 @@ import {
 } from '@/core/leisure';
 import type { GoalItem } from '@/core/goals';
 import type { ActiveBreak, SessionRuleState } from '@/core/rules';
+import type { ScheduleItem } from '@/core/schedules';
 import type { ActiveSession } from '@/core/session';
 import type { OpenSegment } from '@/core/tracking';
 import {
@@ -234,6 +235,65 @@ export async function getGoals(): Promise<GoalItem[]> {
 export async function saveGoals(goals: GoalItem[]): Promise<void> {
   await chrome.storage.local.set({
     [STORAGE_KEYS.GOALS]: goals,
+  });
+}
+
+/**
+ * Reads saved recurring schedules from chrome.storage.local.
+ */
+export async function getSchedules(): Promise<ScheduleItem[]> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.SCHEDULES);
+  const raw = result[STORAGE_KEYS.SCHEDULES];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  return raw.filter(
+    (item): item is ScheduleItem =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as ScheduleItem).id === 'string' &&
+      Array.isArray((item as ScheduleItem).days) &&
+      typeof (item as ScheduleItem).startMinutes === 'number' &&
+      typeof (item as ScheduleItem).lengthMinutes === 'number' &&
+      typeof (item as ScheduleItem).goalId === 'string' &&
+      typeof (item as ScheduleItem).goalName === 'string' &&
+      typeof (item as ScheduleItem).enabled === 'boolean',
+  );
+}
+
+/**
+ * Persists recurring schedules to chrome.storage.local.
+ */
+export async function saveSchedules(schedules: ScheduleItem[]): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.SCHEDULES]: schedules,
+  });
+}
+
+/**
+ * Reads triggered schedule occurrence keys so no occurrence is started twice.
+ */
+export async function getTriggeredOccurrences(): Promise<string[]> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.TRIGGERED_OCCURRENCES);
+  const raw = result[STORAGE_KEYS.TRIGGERED_OCCURRENCES];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((key): key is string => typeof key === 'string');
+}
+
+/**
+ * Records a schedule occurrence key as handled (bounded to the most recent 200 keys).
+ */
+export async function markOccurrenceTriggered(key: string): Promise<void> {
+  const existing = await getTriggeredOccurrences();
+  if (existing.includes(key)) {
+    return;
+  }
+  const updated = [...existing, key].slice(-200);
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.TRIGGERED_OCCURRENCES]: updated,
   });
 }
 

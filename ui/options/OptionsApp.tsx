@@ -1,20 +1,32 @@
-import { Check, Pencil, Plus, ShieldBan, Target, Trash2, X } from 'lucide-react';
+import { CalendarClock, Check, Pencil, Plus, ShieldBan, Target, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { addBlockedDomain } from '@/core/domain';
 import {
+  DEFAULT_SESSION_MINUTES,
   MAX_DURATION_MINUTES,
   MIN_ALLOWANCE_MINUTES,
+  MIN_SESSION_MINUTES,
   formatDurationHMS,
   minutesToHoursAndMinutes,
   parseHoursAndMinutes,
 } from '@/core/duration';
-import { type GoalItem, addGoal, deleteGoal, renameGoal } from '@/core/goals';
+import { type GoalItem, addGoal, deleteGoal, findOrCreateGoal, renameGoal } from '@/core/goals';
 import { type LeisureUsage } from '@/core/leisure';
+import {
+  DAY_LABELS,
+  type DayOfWeek,
+  type ScheduleItem,
+  formatMinutesAsTime,
+  parseTimeString,
+  validateScheduleCandidate,
+} from '@/core/schedules';
 import {
   getGoals,
   getLeisureUsage,
+  getSchedules,
   getSettings,
   saveGoals,
+  saveSchedules,
   saveSettings,
   subscribeToStorageChanges,
 } from '@/storage';
@@ -26,9 +38,12 @@ import { Input } from '@/ui/components/ui/input';
 import { Label } from '@/ui/components/ui/label';
 
 export function OptionsApp() {
+  const defaultScheduleLength = minutesToHoursAndMinutes(DEFAULT_SESSION_MINUTES);
+
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [leisureUsage, setLeisureUsage] = useState<LeisureUsage | null>(null);
 
   const [goalInput, setGoalInput] = useState('');
@@ -36,6 +51,15 @@ export function OptionsApp() {
   const [goalFeedback, setGoalFeedback] = useState<string | null>(null);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editingGoalName, setEditingGoalName] = useState('');
+
+  const [scheduleDays, setScheduleDays] = useState<DayOfWeek[]>([1, 2, 3, 4, 5]);
+  const [scheduleStartTime, setScheduleStartTime] = useState('09:00');
+  const [scheduleHours, setScheduleHours] = useState(String(defaultScheduleLength.hours));
+  const [scheduleMinutes, setScheduleMinutes] = useState(String(defaultScheduleLength.minutes));
+  const [scheduleGoalId, setScheduleGoalId] = useState('');
+  const [scheduleGoalInput, setScheduleGoalInput] = useState('');
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleFeedback, setScheduleFeedback] = useState<string | null>(null);
 
   const [siteInput, setSiteInput] = useState('');
   const [siteError, setSiteError] = useState<string | null>(null);
@@ -50,13 +74,15 @@ export function OptionsApp() {
   const [deleting, setDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
-    const [loadedSettings, loadedUsage, loadedGoals] = await Promise.all([
+    const [loadedSettings, loadedUsage, loadedGoals, loadedSchedules] = await Promise.all([
       getSettings(),
       getLeisureUsage(),
       getGoals(),
+      getSchedules(),
     ]);
     setSettings(loadedSettings);
     setGoals(loadedGoals);
+    setSchedules(loadedSchedules);
     setLeisureUsage(loadedUsage);
     const split = minutesToHoursAndMinutes(loadedSettings.dailyAllowanceMinutes);
     setAllowanceHours(String(split.hours));
@@ -202,6 +228,120 @@ export function OptionsApp() {
     setGoalFeedback(`Deleted "${goal.name}"`);
   }
 
+  function toggleScheduleDay(day: DayOfWeek) {
+    setScheduleError(null);
+    setScheduleFeedback(null);
+    setScheduleDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    );
+  }
+
+  async function handleAddSchedule(event: React.FormEvent) {
+    event.preventDefault();
+    setScheduleError(null);
+    setScheduleFeedback(null);
+
+    const startMinutes = parseTimeString(scheduleStartTime);
+    if (startMinutes === null) {
+      setScheduleError('Enter a valid start time.');
+      return;
+    }
+
+    const parsedLength = parseHoursAndMinutes(scheduleHours, scheduleMinutes, {
+      minMinutes: MIN_SESSION_MINUTES,
+      maxMinutes: MAX_DURATION_MINUTES,
+      label: 'Schedule length',
+    });
+    if (!parsedLength.ok) {
+      setScheduleError(parsedLength.error);
+      return;
+    }
+
+    const pickedGoal = scheduleGoalId ? goals.find((g) => g.id === scheduleGoalId) : undefined;
+    const rawGoalName = pickedGoal ? pickedGoal.name : scheduleGoalInput;
+
+    let resolvedGoalId: string;
+    let resolvedGoalName: string;
+
+    if (pickedGoal) {
+      resolvedGoalId = pickedGoal.id;
+      resolvedGoalName = pickedGoal.name;
+    } else {
+      const ensured = findOrCreateGoal(rawGoalName, goals, () => crypto.randomUUID(), Date.now());
+      if (!ensured.ok) {
+        setScheduleError(ensured.error);
+        return;
+      }
+      if (ensured.created) {
+        await saveGoals(ensured.goals);
+        setGoals(ensured.goals);
+      }
+      resolvedGoalId = ensured.goal.id;
+      resolvedGoalName = ensured.goal.name;
+    }
+
+    const validated = validateScheduleCandidate(
+      {
+        days: scheduleDays,
+        startMinutes,
+        lengthMinutes: parsedLength.totalMinutes,
+        goalId: resolvedGoalId,
+        goalName: resolvedGoalName,
+        enabled: true,
+      },
+      schedules,
+    );
+
+    if (!validated.ok) {
+      setScheduleError(validated.error);
+      return;
+    }
+
+    const newSchedule: ScheduleItem = {
+      id: crypto.randomUUID(),
+      ...validated.schedule,
+    };
+
+    const updated = [...schedules, newSchedule];
+    await saveSchedules(updated);
+    setSchedules(updated);
+    setScheduleGoalId('');
+    setScheduleGoalInput('');
+    setScheduleFeedback(`Added schedule for "${newSchedule.goalName}"`);
+  }
+
+  async function handleToggleSchedule(target: ScheduleItem) {
+    setScheduleError(null);
+    setScheduleFeedback(null);
+
+    const nextEnabled = !target.enabled;
+    const validated = validateScheduleCandidate({ ...target, enabled: nextEnabled }, schedules);
+
+    if (!validated.ok) {
+      setScheduleError(validated.error);
+      return;
+    }
+
+    const updated = schedules.map((item) =>
+      item.id === target.id ? { ...item, enabled: nextEnabled } : item,
+    );
+    await saveSchedules(updated);
+    setSchedules(updated);
+    setScheduleFeedback(
+      `${nextEnabled ? 'Enabled' : 'Disabled'} schedule for "${target.goalName}"`,
+    );
+  }
+
+  async function handleDeleteSchedule(target: ScheduleItem) {
+    setScheduleError(null);
+    setScheduleFeedback(null);
+
+    const updated = schedules.filter((item) => item.id !== target.id);
+    await saveSchedules(updated);
+    setSchedules(updated);
+    setScheduleFeedback(`Deleted schedule for "${target.goalName}"`);
+  }
+
   async function handleDeleteAllData() {
     setDeleting(true);
     try {
@@ -211,6 +351,10 @@ export function OptionsApp() {
       setGoalError(null);
       setGoalFeedback(null);
       setEditingGoalId(null);
+      setScheduleGoalId('');
+      setScheduleGoalInput('');
+      setScheduleError(null);
+      setScheduleFeedback(null);
       setSiteInput('');
       setSiteError(null);
       setSiteFeedback(null);
@@ -521,12 +665,217 @@ export function OptionsApp() {
               </CardContent>
             </Card>
 
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <CalendarClock className="h-5 w-5 text-slate-700" />
+                  Schedules
+                </CardTitle>
+                <CardDescription>
+                  Automatically start focus sessions on chosen days and times. Overlapping enabled
+                  schedules are not allowed.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form
+                  onSubmit={handleAddSchedule}
+                  className="space-y-4 rounded-lg border bg-slate-50/70 p-4"
+                >
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Days of the week</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DAY_LABELS.map(({ day, short }) => {
+                        const selected = scheduleDays.includes(day);
+                        return (
+                          <Button
+                            key={day}
+                            type="button"
+                            size="sm"
+                            variant={selected ? 'default' : 'outline'}
+                            aria-pressed={selected}
+                            onClick={() => toggleScheduleDay(day)}
+                            className="h-8 px-2.5 text-xs"
+                          >
+                            {short}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="schedule-start-time" className="text-xs">
+                        Start time
+                      </Label>
+                      <Input
+                        id="schedule-start-time"
+                        type="time"
+                        value={scheduleStartTime}
+                        onChange={(e) => {
+                          setScheduleStartTime(e.target.value);
+                          if (scheduleError) setScheduleError(null);
+                        }}
+                        className="bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="schedule-hours" className="text-xs">
+                        Hours
+                      </Label>
+                      <Input
+                        id="schedule-hours"
+                        type="number"
+                        min={0}
+                        max={24}
+                        step={1}
+                        value={scheduleHours}
+                        onChange={(e) => {
+                          setScheduleHours(e.target.value);
+                          if (scheduleError) setScheduleError(null);
+                        }}
+                        className="bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="schedule-minutes" className="text-xs">
+                        Minutes
+                      </Label>
+                      <Input
+                        id="schedule-minutes"
+                        type="number"
+                        min={0}
+                        max={1440}
+                        step={1}
+                        value={scheduleMinutes}
+                        onChange={(e) => {
+                          setScheduleMinutes(e.target.value);
+                          if (scheduleError) setScheduleError(null);
+                        }}
+                        className="bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="schedule-goal-select" className="text-xs">
+                        Goal
+                      </Label>
+                      <select
+                        id="schedule-goal-select"
+                        value={scheduleGoalId}
+                        onChange={(e) => {
+                          setScheduleGoalId(e.target.value);
+                          if (scheduleError) setScheduleError(null);
+                        }}
+                        className="flex h-9 w-full rounded-md border border-input bg-white px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        <option value="">Create new goal...</option>
+                        {goals.map((goal) => (
+                          <option key={goal.id} value={goal.id}>
+                            {goal.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {!scheduleGoalId && (
+                      <div className="space-y-1">
+                        <Label htmlFor="schedule-goal-name" className="text-xs">
+                          New goal name
+                        </Label>
+                        <Input
+                          id="schedule-goal-name"
+                          type="text"
+                          placeholder="e.g. Morning reading"
+                          value={scheduleGoalInput}
+                          onChange={(e) => {
+                            setScheduleGoalInput(e.target.value);
+                            if (scheduleError) setScheduleError(null);
+                          }}
+                          className="bg-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <Button type="submit">
+                    <Plus className="h-4 w-4" />
+                    Add schedule
+                  </Button>
+                </form>
+
+                {scheduleError && (
+                  <p role="alert" className="text-xs font-medium text-destructive">
+                    {scheduleError}
+                  </p>
+                )}
+
+                {!scheduleError && scheduleFeedback && (
+                  <p className="text-xs font-medium text-emerald-700">{scheduleFeedback}</p>
+                )}
+
+                {schedules.length === 0 ? (
+                  <div className="rounded-lg border border-dashed bg-slate-50/60 px-4 py-6 text-center text-sm text-muted-foreground">
+                    No schedules yet. Create one above to start sessions automatically.
+                  </div>
+                ) : (
+                  <ul className="divide-y rounded-lg border bg-white">
+                    {schedules.map((sch) => {
+                      const len = minutesToHoursAndMinutes(sch.lengthMinutes);
+                      const daysLabel = sch.days
+                        .map((d) => DAY_LABELS.find((item) => item.day === d)?.short ?? '')
+                        .join(', ');
+                      return (
+                        <li
+                          key={sch.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium text-slate-800">{sch.goalName}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {daysLabel} · {formatMinutesAsTime(sch.startMinutes)} · {len.hours}h{' '}
+                              {len.minutes}m
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              role="switch"
+                              aria-checked={sch.enabled}
+                              size="sm"
+                              variant={sch.enabled ? 'default' : 'outline'}
+                              onClick={() => void handleToggleSchedule(sch)}
+                              className="h-8 px-3 text-xs"
+                            >
+                              {sch.enabled ? 'On' : 'Off'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void handleDeleteSchedule(sch)}
+                              aria-label={`Delete schedule ${sch.goalName}`}
+                              className="h-8 text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+
             <Card className="border-red-200">
               <CardHeader>
                 <CardTitle className="text-lg text-destructive">Delete All Data</CardTitle>
                 <CardDescription>
-                  Permanently clears blocked sites, allowance, active sessions, history, XP, streak,
-                  and scheduled alarms.
+                  Permanently clears blocked sites, allowance, goals, schedules, active sessions,
+                  history, XP, streak, and scheduled alarms.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">

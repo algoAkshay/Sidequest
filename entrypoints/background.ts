@@ -1,4 +1,9 @@
 import { handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
+import {
+  checkAndRunDueSchedules,
+  handleScheduleAlarm,
+  syncScheduleAlarms,
+} from '@/background/scheduler';
 import { recoverStaleTracking, syncTracking } from '@/background/tracker';
 import { IDLE_DETECTION_SECONDS } from '@/core/tracking';
 import {
@@ -22,6 +27,8 @@ export default defineBackground(() => {
   const initialize = async (isBrowserStartup: boolean) => {
     await recoverStaleTracking(isBrowserStartup);
     await checkExpiredSession();
+    await checkAndRunDueSchedules();
+    await syncScheduleAlarms();
     await syncTracking();
   };
 
@@ -69,6 +76,10 @@ export default defineBackground(() => {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') {
       return;
+    }
+
+    if (changes[STORAGE_KEYS.SCHEDULES]) {
+      void syncScheduleAlarms();
     }
 
     const breakChange = changes[STORAGE_KEYS.ACTIVE_BREAK];
@@ -125,27 +136,33 @@ export default defineBackground(() => {
       return;
     }
 
-    if (alarm.name !== SESSION_END_ALARM) {
+    if (alarm.name === SESSION_END_ALARM) {
+      void (async () => {
+        const session = await getActiveSession();
+        if (!session || session.status !== 'running' || session.endTime === null) {
+          return;
+        }
+
+        const now = Date.now();
+        if (now + 1000 >= session.endTime) {
+          await endSession({
+            completed: true,
+            now: Math.max(now, session.endTime),
+          });
+          await syncTracking();
+        } else {
+          await chrome.alarms.clear(SESSION_END_ALARM);
+          await chrome.alarms.create(SESSION_END_ALARM, { when: session.endTime });
+        }
+      })();
       return;
     }
 
-    void (async () => {
-      const session = await getActiveSession();
-      if (!session || session.status !== 'running' || session.endTime === null) {
-        return;
+    void handleScheduleAlarm(alarm.name).then((handled) => {
+      if (handled) {
+        return syncTracking();
       }
-
-      const now = Date.now();
-      if (now + 1000 >= session.endTime) {
-        await endSession({
-          completed: true,
-          now: Math.max(now, session.endTime),
-        });
-        await syncTracking();
-      } else {
-        await chrome.alarms.clear(SESSION_END_ALARM);
-        await chrome.alarms.create(SESSION_END_ALARM, { when: session.endTime });
-      }
-    })();
+      return undefined;
+    });
   });
 });

@@ -1,15 +1,22 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
+import {
+  checkAndRunDueSchedules,
+  handleScheduleAlarm,
+  syncScheduleAlarms,
+} from '@/background/scheduler';
 import { db } from './db';
 import {
   getActiveSession,
   getGoals,
   getLeisureUsage,
+  getSchedules,
   getSettings,
   getStoredMotivation,
   getTabDecision,
   saveGoals,
+  saveSchedules,
   saveSettings,
   setTabDecision,
 } from './index';
@@ -17,6 +24,7 @@ import {
   deleteAllData,
   endBreak,
   endSession,
+  pauseActiveSession,
   startDesignatedBreak,
   startNewSession,
 } from './sessionLifecycle';
@@ -66,11 +74,15 @@ function createChromeMock() {
         });
       }),
       get: vi.fn(async (name: string) => alarms.get(name)),
+      getAll: vi.fn(async () => Array.from(alarms.values())),
       clear: vi.fn(async (name: string) => alarms.delete(name)),
       clearAll: vi.fn(async () => {
         alarms.clear();
         return true;
       }),
+    },
+    notifications: {
+      create: vi.fn(),
     },
     windows: {
       getLastFocused: vi.fn(async () => ({
@@ -170,6 +182,18 @@ describe('Section 10 storage and lifecycle integration', () => {
     const t0 = new Date(2026, 11, 14, 16, 0, 0).getTime();
     await saveSettings({ blockedSites: ['youtube.com'], dailyAllowanceMinutes: 45 });
     await saveGoals([{ id: 'g-reset', name: 'Deep focus', createdAt: t0 }]);
+    await saveSchedules([
+      {
+        id: 'sch-reset',
+        days: [1],
+        startMinutes: 9 * 60,
+        lengthMinutes: 30,
+        goalId: 'g-reset',
+        goalName: 'Deep focus',
+        enabled: true,
+      },
+    ]);
+    await syncScheduleAlarms(t0);
     const session = await startNewSession('Deep focus', 25, t0, 'g-reset');
     expect(session.goalId).toBe('g-reset');
     await db.segments.put({
@@ -198,7 +222,77 @@ describe('Section 10 storage and lifecycle integration', () => {
     expect(await db.sessions.count()).toBe(0);
     expect(await db.events.count()).toBe(0);
     expect(await getGoals()).toEqual([]);
+    expect(await getSchedules()).toEqual([]);
     expect(await getSettings()).toEqual({ blockedSites: [], dailyAllowanceMinutes: 30 });
     expect((await getLeisureUsage(t0)).usedMs).toBe(0);
+  });
+
+  it('runs schedule alarms, skips when a session is active/paused, and never repeats an occurrence', async () => {
+    // 2026-12-14 is Monday (day 1)
+    const beforeStart = new Date(2026, 11, 14, 8, 55, 0).getTime();
+    const atStart = new Date(2026, 11, 14, 9, 0, 0).getTime();
+
+    await saveSchedules([
+      {
+        id: 'sch-morning',
+        days: [1],
+        startMinutes: 9 * 60,
+        lengthMinutes: 45,
+        goalId: 'g-1',
+        goalName: 'Morning Study',
+        enabled: true,
+      },
+    ]);
+
+    await syncScheduleAlarms(beforeStart);
+    expect(env.alarms.get('dd_schedule_sch-morning')?.scheduledTime).toBe(atStart);
+
+    // Alarm fires -> starts session + notifies
+    await handleScheduleAlarm('dd_schedule_sch-morning', atStart);
+    const active = await getActiveSession();
+    expect(active?.goal).toBe('Morning Study');
+    expect(active?.goalId).toBe('g-1');
+    expect(active?.plannedMinutes).toBe(45);
+    expect(env.chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+
+    // User ends scheduled session early at 09:05 -> re-checking at 09:10 must NOT start it again
+    await endSession({ completed: false, now: atStart + 5 * 60_000 });
+    await checkAndRunDueSchedules(atStart + 10 * 60_000);
+    expect(await getActiveSession()).toBeNull();
+  });
+
+  it('skips and notifies when another session is paused, and handles cross-midnight late start', async () => {
+    // Schedule: Mon (1) 23:00 for 120m -> ends Tue (2) 01:00
+    await saveSchedules([
+      {
+        id: 'sch-night',
+        days: [1],
+        startMinutes: 23 * 60,
+        lengthMinutes: 120,
+        goalId: 'g-night',
+        goalName: 'Late Reading',
+        enabled: true,
+      },
+    ]);
+
+    const tue0015 = new Date(2026, 11, 15, 0, 15, 0).getTime();
+    // Paused manual session exists -> skip and notify, never replace
+    await startNewSession('Manual Task', 25, tue0015 - 60_000);
+    await pauseActiveSession(tue0015 - 10_000);
+
+    await checkAndRunDueSchedules(tue0015);
+    const stillManual = await getActiveSession();
+    expect(stillManual?.goal).toBe('Manual Task');
+    expect(stillManual?.status).toBe('paused');
+    expect(env.chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+
+    // Clean slate at Tue 00:20 (40m remaining until 01:00) -> starts 40-minute session
+    await endSession({ completed: false, now: tue0015 + 60_000 });
+    env.localStore.dd_triggered_occurrences = [];
+    const tue0020 = new Date(2026, 11, 15, 0, 20, 0).getTime();
+    await checkAndRunDueSchedules(tue0020);
+    const resumedNight = await getActiveSession();
+    expect(resumedNight?.goal).toBe('Late Reading');
+    expect(resumedNight?.plannedMinutes).toBe(40);
   });
 });

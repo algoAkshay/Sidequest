@@ -19,6 +19,8 @@ export const STORAGE_KEYS = {
   SESSION_RULE_STATE: 'dd_session_rule_state',
   MOTIVATION: 'dd_motivation',
   GOALS: 'dd_goals',
+  SCHEDULES: 'dd_schedules',
+  TRIGGERED_OCCURRENCES: 'dd_triggered_occurrences',
 } as const;
 
 export interface StoredMotivation {
@@ -41,6 +43,7 @@ export const SESSION_END_ALARM = 'dd_session_end';
 export const HEARTBEAT_ALARM = 'dd_heartbeat';
 export const BREAK_END_ALARM = 'dd_break_end';
 export const DISTRACTION_THRESHOLD_ALARM = 'dd_distraction_threshold';
+export const SCHEDULE_ALARM_PREFIX = 'dd_schedule_';
 
 export interface TabSiteDecision {
   blockedDomain: string;
