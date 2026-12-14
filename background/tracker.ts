@@ -1,9 +1,10 @@
+import { resolveTabCategoryAndEnforce, syncDistractionClock } from '@/background/rulesEngine';
 import {
   HEARTBEAT_INTERVAL_MINUTES,
   IDLE_DETECTION_SECONDS,
   type IdleState,
-  type SegmentCategory,
   type TrackingSnapshot,
+  closeOpenSegment,
   extractTrackedDomain,
   reconcileTracking,
   recoverStaleOpenSegment,
@@ -142,32 +143,54 @@ export function recoverStaleTracking(isBrowserStartup: boolean): Promise<void> {
 }
 
 /**
- * Synchronizes the persisted open segment with the current active tab, window focus, and idle state.
+ * Enforces prompt/block rules, updates the open tracking segment, and evaluates distraction limits.
  */
-export function syncTracking(
-  categoryResolver?: (domain: string) => Promise<SegmentCategory>,
-): Promise<void> {
+export function syncTracking(): Promise<void> {
   return enqueueTrackingTask(async () => {
     const now = Date.now();
+    const { category, redirectedToRulePage } = await resolveTabCategoryAndEnforce(now);
     const open = await getOpenSegment();
     const snapshot = await captureTrackingSnapshot();
-    const category: SegmentCategory =
-      snapshot.domain && categoryResolver ? await categoryResolver(snapshot.domain) : 'goal';
 
-    const { nextOpen, closedSegments } = reconcileTracking(open, snapshot, category, now, () =>
-      crypto.randomUUID(),
+    const effectiveSnapshot: TrackingSnapshot = redirectedToRulePage
+      ? { ...snapshot, domain: null }
+      : snapshot;
+
+    const { nextOpen, closedSegments } = reconcileTracking(
+      open,
+      effectiveSnapshot,
+      category,
+      now,
+      () => crypto.randomUUID(),
     );
 
     if (closedSegments.length > 0) {
       await db.segments.bulkPut(closedSegments);
     }
 
-    if (nextOpen) {
-      await saveOpenSegment(nextOpen);
+    let finalOpen = nextOpen;
+    if (finalOpen) {
+      await saveOpenSegment(finalOpen);
     } else {
       await clearOpenSegment();
     }
 
-    await ensureHeartbeatAlarm(nextOpen !== null);
+    const activeSession = await getActiveSession();
+    if (activeSession && activeSession.status === 'running') {
+      const { triggeredBlock } = await syncDistractionClock(activeSession.id, finalOpen, now);
+      if (triggeredBlock) {
+        if (finalOpen && finalOpen.category === 'distraction') {
+          const blockedClose = closeOpenSegment(finalOpen, now, () => crypto.randomUUID());
+          if (blockedClose.length > 0) {
+            await db.segments.bulkPut(blockedClose);
+          }
+          await clearOpenSegment();
+          finalOpen = null;
+        }
+        await resolveTabCategoryAndEnforce(now);
+      }
+    }
+
+    await ensureHeartbeatAlarm(finalOpen !== null);
   });
 }

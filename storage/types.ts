@@ -15,7 +15,31 @@ export const STORAGE_KEYS = {
   ACTIVE_SESSION: 'dd_active_session',
   LEISURE_USAGE: 'dd_leisure_usage',
   OPEN_SEGMENT: 'dd_open_segment',
+  ACTIVE_BREAK: 'dd_active_break',
+  SESSION_RULE_STATE: 'dd_session_rule_state',
+} as const;
+
+export const SESSION_STORAGE_KEYS = {
+  TAB_DECISIONS: 'dd_tab_decisions',
+  TAB_RETURN_URLS: 'dd_tab_return_urls',
+  TAB_SAFE_URLS: 'dd_tab_safe_urls',
 } as const;
 
 export const SESSION_END_ALARM = 'dd_session_end';
 export const HEARTBEAT_ALARM = 'dd_heartbeat';
+export const BREAK_END_ALARM = 'dd_break_end';
+export const DISTRACTION_THRESHOLD_ALARM = 'dd_distraction_threshold';
+
+export interface TabSiteDecision {
+  blockedDomain: string;
+  decision: 'goal' | 'distraction';
+  sessionId: string;
+}
+
+export interface TabReturnEntry {
+  returnUrl: string;
+  domain: string;
+  blockedDomain: string;
+  safeUrl: string | null;
+  sessionId: string;
+}

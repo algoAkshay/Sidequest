@@ -9,9 +9,17 @@ import {
   applyBreakUsage,
   normalizeLeisureUsage,
 } from '@/core/leisure';
+import type { ActiveBreak, SessionRuleState } from '@/core/rules';
 import type { ActiveSession } from '@/core/session';
 import type { OpenSegment } from '@/core/tracking';
-import { DEFAULT_SETTINGS, STORAGE_KEYS, type Settings } from './types';
+import {
+  DEFAULT_SETTINGS,
+  SESSION_STORAGE_KEYS,
+  STORAGE_KEYS,
+  type Settings,
+  type TabReturnEntry,
+  type TabSiteDecision,
+} from './types';
 
 function sanitizeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object') {
@@ -108,6 +116,140 @@ export async function saveOpenSegment(segment: OpenSegment): Promise<void> {
  */
 export async function clearOpenSegment(): Promise<void> {
   await chrome.storage.local.remove(STORAGE_KEYS.OPEN_SEGMENT);
+}
+
+/**
+ * Reads the currently active designated break, or null if none is active.
+ */
+export async function getActiveBreak(): Promise<ActiveBreak | null> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.ACTIVE_BREAK);
+  const raw = result[STORAGE_KEYS.ACTIVE_BREAK];
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  return raw as ActiveBreak;
+}
+
+/**
+ * Persists an active designated break to chrome.storage.local.
+ */
+export async function saveActiveBreak(activeBreak: ActiveBreak): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.ACTIVE_BREAK]: activeBreak,
+  });
+}
+
+/**
+ * Clears the active designated break from chrome.storage.local.
+ */
+export async function clearActiveBreak(): Promise<void> {
+  await chrome.storage.local.remove(STORAGE_KEYS.ACTIVE_BREAK);
+}
+
+/**
+ * Reads the persisted distraction/block rule state for the active session.
+ */
+export async function getSessionRuleState(): Promise<SessionRuleState | null> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.SESSION_RULE_STATE);
+  const raw = result[STORAGE_KEYS.SESSION_RULE_STATE];
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  return raw as SessionRuleState;
+}
+
+/**
+ * Persists the distraction/block rule state for the active session.
+ */
+export async function saveSessionRuleState(state: SessionRuleState): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.SESSION_RULE_STATE]: state,
+  });
+}
+
+/**
+ * Clears the distraction/block rule state from chrome.storage.local.
+ */
+export async function clearSessionRuleState(): Promise<void> {
+  await chrome.storage.local.remove(STORAGE_KEYS.SESSION_RULE_STATE);
+}
+
+async function getSessionRecordMap<T>(key: string): Promise<Record<string, T>> {
+  const result = await chrome.storage.session.get(key);
+  const raw = result[key];
+  if (!raw || typeof raw !== 'object') {
+    return {};
+  }
+  return raw as Record<string, T>;
+}
+
+export async function getTabDecision(tabId: number): Promise<TabSiteDecision | null> {
+  const map = await getSessionRecordMap<TabSiteDecision>(SESSION_STORAGE_KEYS.TAB_DECISIONS);
+  return map[String(tabId)] ?? null;
+}
+
+export async function setTabDecision(tabId: number, decision: TabSiteDecision): Promise<void> {
+  const map = await getSessionRecordMap<TabSiteDecision>(SESSION_STORAGE_KEYS.TAB_DECISIONS);
+  map[String(tabId)] = decision;
+  await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_DECISIONS]: map });
+}
+
+export async function clearTabDecision(tabId: number): Promise<void> {
+  const map = await getSessionRecordMap<TabSiteDecision>(SESSION_STORAGE_KEYS.TAB_DECISIONS);
+  if (String(tabId) in map) {
+    delete map[String(tabId)];
+    await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_DECISIONS]: map });
+  }
+}
+
+export async function clearAllTabDecisions(): Promise<void> {
+  await chrome.storage.session.remove(SESSION_STORAGE_KEYS.TAB_DECISIONS);
+}
+
+export async function getTabReturnEntry(tabId: number): Promise<TabReturnEntry | null> {
+  const map = await getSessionRecordMap<TabReturnEntry>(SESSION_STORAGE_KEYS.TAB_RETURN_URLS);
+  return map[String(tabId)] ?? null;
+}
+
+export async function setTabReturnEntry(tabId: number, entry: TabReturnEntry): Promise<void> {
+  const map = await getSessionRecordMap<TabReturnEntry>(SESSION_STORAGE_KEYS.TAB_RETURN_URLS);
+  map[String(tabId)] = entry;
+  await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_RETURN_URLS]: map });
+}
+
+export async function clearTabReturnEntry(tabId: number): Promise<void> {
+  const map = await getSessionRecordMap<TabReturnEntry>(SESSION_STORAGE_KEYS.TAB_RETURN_URLS);
+  if (String(tabId) in map) {
+    delete map[String(tabId)];
+    await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_RETURN_URLS]: map });
+  }
+}
+
+export async function getAllTabReturnEntries(): Promise<Record<string, TabReturnEntry>> {
+  return getSessionRecordMap<TabReturnEntry>(SESSION_STORAGE_KEYS.TAB_RETURN_URLS);
+}
+
+export async function clearAllTabReturnEntries(): Promise<void> {
+  await chrome.storage.session.remove(SESSION_STORAGE_KEYS.TAB_RETURN_URLS);
+}
+
+export async function getTabSafeUrl(tabId: number): Promise<string | null> {
+  const map = await getSessionRecordMap<string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+  return map[String(tabId)] ?? null;
+}
+
+export async function setTabSafeUrl(tabId: number, url: string): Promise<void> {
+  const map = await getSessionRecordMap<string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+  map[String(tabId)] = url;
+  await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_SAFE_URLS]: map });
+}
+
+export async function clearTabSafeUrl(tabId: number): Promise<void> {
+  const map = await getSessionRecordMap<string>(SESSION_STORAGE_KEYS.TAB_SAFE_URLS);
+  if (String(tabId) in map) {
+    delete map[String(tabId)];
+    await chrome.storage.session.set({ [SESSION_STORAGE_KEYS.TAB_SAFE_URLS]: map });
+  }
 }
 
 /**

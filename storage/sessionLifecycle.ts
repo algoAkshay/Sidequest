@@ -1,3 +1,10 @@
+import { getRemainingAllowanceMs } from '@/core/leisure';
+import {
+  type ActiveBreak,
+  createDesignatedBreak,
+  createInitialRuleState,
+  getChargedBreakEndMs,
+} from '@/core/rules';
 import {
   type ActiveSession,
   type FinishedSession,
@@ -10,13 +17,29 @@ import {
 import { STALE_HEARTBEAT_THRESHOLD_MS, closeOpenSegment } from '@/core/tracking';
 import { db } from './db';
 import {
+  clearActiveBreak,
   clearActiveSession,
+  clearAllTabDecisions,
+  clearAllTabReturnEntries,
   clearOpenSegment,
+  clearSessionRuleState,
+  getActiveBreak,
   getActiveSession,
+  getAllTabReturnEntries,
+  getLeisureUsage,
   getOpenSegment,
+  getSettings,
+  recordLeisureBreak,
+  saveActiveBreak,
   saveActiveSession,
+  saveSessionRuleState,
 } from './index';
-import { HEARTBEAT_ALARM, SESSION_END_ALARM } from './types';
+import {
+  BREAK_END_ALARM,
+  DISTRACTION_THRESHOLD_ALARM,
+  HEARTBEAT_ALARM,
+  SESSION_END_ALARM,
+} from './types';
 
 async function scheduleSessionAlarm(endTimeMs: number): Promise<void> {
   await chrome.alarms.clear(SESSION_END_ALARM);
@@ -45,8 +68,106 @@ async function closeAndPersistOpenSegment(endAtMs: number, now: number): Promise
   await clearOpenSegment();
 }
 
+async function restorePromptAndBlockTabs(): Promise<void> {
+  if (!chrome.tabs?.query || !chrome.runtime?.getURL) {
+    return;
+  }
+
+  const promptPrefix = chrome.runtime.getURL('/prompt.html');
+  const blockPrefix = chrome.runtime.getURL('/block.html');
+  const entries = await getAllTabReturnEntries();
+  const tabs = await chrome.tabs.query({});
+
+  for (const tab of tabs) {
+    if (tab.id === undefined || !tab.url) {
+      continue;
+    }
+
+    if (tab.url.startsWith(promptPrefix) || tab.url.startsWith(blockPrefix)) {
+      const entry = entries[String(tab.id)];
+      if (entry?.returnUrl) {
+        await chrome.tabs.update(tab.id, { url: entry.returnUrl });
+      }
+    }
+  }
+
+  await clearAllTabReturnEntries();
+  await clearAllTabDecisions();
+}
+
 /**
- * Ends the active session, closes any open segment, clears storage/alarms, and saves the session.
+ * Starts a designated break for the active session, clamped to the remaining daily allowance.
+ */
+export async function startDesignatedBreak(
+  requestedMinutes: number,
+  now = Date.now(),
+): Promise<ActiveBreak | null> {
+  const activeSession = await getActiveSession();
+  if (!activeSession || activeSession.status !== 'running') {
+    return null;
+  }
+
+  const [settings, usage] = await Promise.all([getSettings(), getLeisureUsage(now)]);
+  const created = createDesignatedBreak({
+    id: crypto.randomUUID(),
+    sessionId: activeSession.id,
+    requestedMinutes,
+    allowanceMinutes: settings.dailyAllowanceMinutes,
+    usage,
+    now,
+  });
+
+  if (!created) {
+    return null;
+  }
+
+  await saveActiveBreak(created);
+  await chrome.alarms.clear(BREAK_END_ALARM);
+  await chrome.alarms.create(BREAK_END_ALARM, { when: created.endTime });
+  await db.events.put({
+    id: crypto.randomUUID(),
+    sessionId: activeSession.id,
+    type: 'break',
+    time: now,
+  });
+
+  return created;
+}
+
+/**
+ * Ends the active designated break, charges only elapsed time, and clears break state/alarm.
+ */
+export async function endBreak(options?: { now?: number }): Promise<{
+  endedBreak: ActiveBreak | null;
+  allowanceExhausted: boolean;
+}> {
+  const now = options?.now ?? Date.now();
+  const activeBreak = await getActiveBreak();
+
+  if (!activeBreak) {
+    await chrome.alarms.clear(BREAK_END_ALARM);
+    const [settings, usage] = await Promise.all([getSettings(), getLeisureUsage(now)]);
+    const remaining = getRemainingAllowanceMs(settings.dailyAllowanceMinutes, usage, now);
+    return { endedBreak: null, allowanceExhausted: remaining <= 0 };
+  }
+
+  const chargedEnd = getChargedBreakEndMs(activeBreak, now);
+  const { updatedUsage } = await recordLeisureBreak(activeBreak.start, chargedEnd);
+  await clearActiveBreak();
+  await chrome.alarms.clear(BREAK_END_ALARM);
+
+  const settings = await getSettings();
+  const remaining = getRemainingAllowanceMs(settings.dailyAllowanceMinutes, updatedUsage, now);
+
+  return {
+    endedBreak: activeBreak,
+    allowanceExhausted: remaining <= 0,
+  };
+}
+
+/**
+ * Ends the active session, ends any active break, closes any open segment,
+ * clears storage/alarms, saves the session, and restores tabs on prompt/block pages.
  */
 export async function endSession(options?: {
   completed?: boolean;
@@ -56,17 +177,26 @@ export async function endSession(options?: {
   if (!session) {
     await clearSessionAlarm();
     await chrome.alarms.clear(HEARTBEAT_ALARM);
+    await chrome.alarms.clear(BREAK_END_ALARM);
+    await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
     return null;
   }
 
   const now = options?.now ?? Date.now();
   const finished = finishSession(session, now, options?.completed);
 
+  await endBreak({ now: finished.end });
   await closeAndPersistOpenSegment(finished.end, now);
   await db.sessions.put(finished);
+
   await clearActiveSession();
+  await clearSessionRuleState();
   await clearSessionAlarm();
   await chrome.alarms.clear(HEARTBEAT_ALARM);
+  await chrome.alarms.clear(BREAK_END_ALARM);
+  await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
+
+  await restorePromptAndBlockTabs();
 
   return finished;
 }
@@ -97,7 +227,7 @@ export async function checkExpiredSession(now = Date.now()): Promise<FinishedSes
 }
 
 /**
- * Starts a new focus session, persists it, and schedules its completion alarm.
+ * Starts a new focus session, persists it, initializes rule state, and schedules completion alarm.
  */
 export async function startNewSession(
   goal: string,
@@ -114,6 +244,7 @@ export async function startNewSession(
   });
 
   await saveActiveSession(session);
+  await saveSessionRuleState(createInitialRuleState(session.id));
   if (session.endTime !== null) {
     await scheduleSessionAlarm(session.endTime);
   }
@@ -122,7 +253,8 @@ export async function startNewSession(
 }
 
 /**
- * Pauses the running session, freezes remaining time, closes the open segment, and clears alarms.
+ * Pauses the running session, ends any active break, closes open segment, and clears alarms.
+ * Accumulated distraction time and remaining allowance are preserved.
  */
 export async function pauseActiveSession(now = Date.now()): Promise<{
   session: ActiveSession | null;
@@ -138,12 +270,15 @@ export async function pauseActiveSession(now = Date.now()): Promise<{
     return { session: null, finished };
   }
 
+  await endBreak({ now });
   await closeAndPersistOpenSegment(now, now);
 
   const paused = pauseSession(session, now);
   await saveActiveSession(paused);
   await clearSessionAlarm();
   await chrome.alarms.clear(HEARTBEAT_ALARM);
+  await chrome.alarms.clear(BREAK_END_ALARM);
+  await chrome.alarms.clear(DISTRACTION_THRESHOLD_ALARM);
 
   return { session: paused, finished: null };
 }

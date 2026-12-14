@@ -1,8 +1,20 @@
+import { handleBreakEndedOnActiveTab } from '@/background/rulesEngine';
 import { recoverStaleTracking, syncTracking } from '@/background/tracker';
 import { IDLE_DETECTION_SECONDS } from '@/core/tracking';
-import { getActiveSession } from '@/storage';
-import { checkExpiredSession, endSession } from '@/storage/sessionLifecycle';
-import { HEARTBEAT_ALARM, SESSION_END_ALARM, STORAGE_KEYS } from '@/storage/types';
+import {
+  clearTabDecision,
+  clearTabReturnEntry,
+  clearTabSafeUrl,
+  getActiveSession,
+} from '@/storage';
+import { checkExpiredSession, endBreak, endSession } from '@/storage/sessionLifecycle';
+import {
+  BREAK_END_ALARM,
+  DISTRACTION_THRESHOLD_ALARM,
+  HEARTBEAT_ALARM,
+  SESSION_END_ALARM,
+  STORAGE_KEYS,
+} from '@/storage/types';
 
 export default defineBackground(() => {
   chrome.idle.setDetectionInterval(IDLE_DETECTION_SECONDS);
@@ -37,8 +49,13 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.tabs.onRemoved.addListener(() => {
-    void syncTracking();
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void (async () => {
+      await clearTabDecision(tabId);
+      await clearTabReturnEntry(tabId);
+      await clearTabSafeUrl(tabId);
+      await syncTracking();
+    })();
   });
 
   chrome.windows.onFocusChanged.addListener(() => {
@@ -50,14 +67,61 @@ export default defineBackground(() => {
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === 'local' && changes[STORAGE_KEYS.ACTIVE_SESSION]) {
+    if (areaName !== 'local') {
+      return;
+    }
+
+    const breakChange = changes[STORAGE_KEYS.ACTIVE_BREAK];
+    if (breakChange?.oldValue && !breakChange.newValue) {
+      void (async () => {
+        const session = await getActiveSession();
+        if (session?.status === 'running') {
+          const result = await handleBreakEndedOnActiveTab();
+          if (result.allowanceExhausted && result.startedDistractionClock) {
+            chrome.notifications.create(`dd-allowance-out-${Date.now()}`, {
+              type: 'basic',
+              iconUrl: chrome.runtime.getURL('/icon/128.png'),
+              title: 'Daily break allowance used up',
+              message:
+                'Your break ended and today’s leisure allowance is empty. Distraction clock started.',
+            });
+          }
+        }
+        await syncTracking();
+      })();
+      return;
+    }
+
+    if (
+      changes[STORAGE_KEYS.ACTIVE_SESSION] ||
+      changes[STORAGE_KEYS.SETTINGS] ||
+      changes[STORAGE_KEYS.ACTIVE_BREAK]
+    ) {
       void syncTracking();
     }
   });
 
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === HEARTBEAT_ALARM) {
+    if (alarm.name === HEARTBEAT_ALARM || alarm.name === DISTRACTION_THRESHOLD_ALARM) {
       void syncTracking();
+      return;
+    }
+
+    if (alarm.name === BREAK_END_ALARM) {
+      void (async () => {
+        await endBreak();
+        const result = await handleBreakEndedOnActiveTab();
+        if (result.allowanceExhausted && result.startedDistractionClock) {
+          chrome.notifications.create(`dd-allowance-out-${Date.now()}`, {
+            type: 'basic',
+            iconUrl: chrome.runtime.getURL('/icon/128.png'),
+            title: 'Daily break allowance used up',
+            message:
+              'Your break ended and today’s leisure allowance is empty. Distraction clock started.',
+          });
+        }
+        await syncTracking();
+      })();
       return;
     }
 

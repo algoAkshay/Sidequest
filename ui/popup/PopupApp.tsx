@@ -1,4 +1,4 @@
-import { Pause, Play, Settings as SettingsIcon, Square } from 'lucide-react';
+import { Coffee, Pause, Play, Settings as SettingsIcon, Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SESSION_MINUTES,
@@ -8,10 +8,19 @@ import {
   minutesToHoursAndMinutes,
   parseHoursAndMinutes,
 } from '@/core/duration';
+import { getRemainingAllowanceMs } from '@/core/leisure';
+import { type ActiveBreak, getBreakRemainingMs, isBreakExpired } from '@/core/rules';
 import { type ActiveSession, getRemainingMs, isSessionExpired, validateGoal } from '@/core/session';
-import { getActiveSession, getSettings, subscribeToStorageChanges } from '@/storage';
+import {
+  getActiveBreak,
+  getActiveSession,
+  getLeisureUsage,
+  getSettings,
+  subscribeToStorageChanges,
+} from '@/storage';
 import {
   checkExpiredSession,
+  endBreak,
   endSession,
   pauseActiveSession,
   resumeActiveSession,
@@ -29,8 +38,9 @@ export function PopupApp() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [activeBreak, setActiveBreak] = useState<ActiveBreak | null>(null);
   const [blockedCount, setBlockedCount] = useState(0);
-  const [allowanceMinutes, setAllowanceMinutes] = useState(0);
+  const [remainingAllowanceMs, setRemainingAllowanceMs] = useState(0);
 
   const [goalInput, setGoalInput] = useState('');
   const [hoursInput, setHoursInput] = useState(String(defaultLength.hours));
@@ -44,13 +54,27 @@ export function PopupApp() {
 
   const syncFromStorage = useCallback(async () => {
     const expired = await checkExpiredSession();
-    const [session, settings] = await Promise.all([getActiveSession(), getSettings()]);
     const currentNow = Date.now();
+
+    let loadedBreak = await getActiveBreak();
+    if (loadedBreak && isBreakExpired(loadedBreak, currentNow)) {
+      await endBreak({ now: currentNow });
+      loadedBreak = null;
+    }
+
+    const [session, settings, usage] = await Promise.all([
+      getActiveSession(),
+      getSettings(),
+      getLeisureUsage(currentNow),
+    ]);
 
     setNow(currentNow);
     setActiveSession(session);
+    setActiveBreak(loadedBreak);
     setBlockedCount(settings.blockedSites.length);
-    setAllowanceMinutes(settings.dailyAllowanceMinutes);
+    setRemainingAllowanceMs(
+      getRemainingAllowanceMs(settings.dailyAllowanceMinutes, usage, currentNow),
+    );
 
     if (session) {
       const split = minutesToHoursAndMinutes(session.plannedMinutes);
@@ -86,7 +110,8 @@ export function PopupApp() {
   }, [syncFromStorage]);
 
   useEffect(() => {
-    if (!activeSession || activeSession.status !== 'running') {
+    const needsTick = activeSession?.status === 'running' || activeBreak !== null;
+    if (!needsTick) {
       return;
     }
 
@@ -94,25 +119,32 @@ export function PopupApp() {
       const tickNow = Date.now();
       setNow(tickNow);
 
-      if (isSessionExpired(activeSession, tickNow) && !expiringRef.current) {
+      const sessionExpired = activeSession ? isSessionExpired(activeSession, tickNow) : false;
+      const breakExpired = activeBreak ? isBreakExpired(activeBreak, tickNow) : false;
+
+      if ((sessionExpired || breakExpired) && !expiringRef.current) {
         expiringRef.current = true;
-        void checkExpiredSession(tickNow)
-          .then((finished) => {
+        void (async () => {
+          if (breakExpired) {
+            await endBreak({ now: tickNow });
+          }
+          if (sessionExpired) {
+            const finished = await checkExpiredSession(tickNow);
             if (finished?.completed) {
               setStatusMessage(`Completed: "${finished.goal}"`);
             }
-            return syncFromStorage();
-          })
-          .finally(() => {
-            expiringRef.current = false;
-          });
+          }
+          await syncFromStorage();
+        })().finally(() => {
+          expiringRef.current = false;
+        });
       }
     }, 250);
 
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [activeSession, syncFromStorage]);
+  }, [activeSession, activeBreak, syncFromStorage]);
 
   const isLocked = activeSession !== null;
 
@@ -171,6 +203,7 @@ export function PopupApp() {
       const result = await pauseActiveSession();
       setNow(Date.now());
       setActiveSession(result.session);
+      setActiveBreak(null);
       if (result.finished?.completed) {
         setStatusMessage(`Completed: "${result.finished.goal}"`);
       }
@@ -198,6 +231,7 @@ export function PopupApp() {
     try {
       const finished = await endSession({ completed: false });
       setActiveSession(null);
+      setActiveBreak(null);
       if (finished) {
         setStatusMessage(`Ended early: "${finished.goal}"`);
       }
@@ -206,15 +240,21 @@ export function PopupApp() {
     }
   }
 
+  async function handleEndBreak() {
+    setError(null);
+    setBusy(true);
+    try {
+      await endBreak();
+      setActiveBreak(null);
+      await syncFromStorage();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handleOpenOptions() {
     void chrome.runtime.openOptionsPage();
   }
-
-  const allowanceSplit = minutesToHoursAndMinutes(allowanceMinutes);
-  const allowanceLabel =
-    allowanceSplit.hours > 0
-      ? `${allowanceSplit.hours}h ${allowanceSplit.minutes}m`
-      : `${allowanceSplit.minutes}m`;
 
   return (
     <div className="w-[360px] bg-slate-50 p-3">
@@ -258,6 +298,29 @@ export function PopupApp() {
                   {formatDurationHMS(remainingMs)}
                 </p>
               </div>
+
+              {activeBreak && (
+                <div className="flex items-center justify-between rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <Coffee className="h-4 w-4 text-sky-700" />
+                    <div>
+                      <p className="text-xs font-medium text-sky-950">Break active</p>
+                      <p className="font-mono text-sm font-semibold tabular-nums text-sky-800">
+                        {formatDurationHMS(getBreakRemainingMs(activeBreak, now))}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void handleEndBreak()}
+                  >
+                    End break
+                  </Button>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="session-goal">Goal</Label>
@@ -373,7 +436,7 @@ export function PopupApp() {
                 <span>
                   {blockedCount} blocked {blockedCount === 1 ? 'site' : 'sites'}
                 </span>
-                <span>Allowance: {allowanceLabel}/day</span>
+                <span>Break left: {formatDurationHMS(remainingAllowanceMs)}</span>
               </div>
             </form>
           )}

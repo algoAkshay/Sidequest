@@ -136,13 +136,23 @@ export function matchesBlockedDomain(candidateDomain: string, blockedDomain: str
 }
 
 /**
+ * Returns the first matching rule in blockedDomains for a host or URL, or null if none matches.
+ */
+export function findMatchingBlockedDomain(
+  hostOrUrl: string,
+  blockedDomains: readonly string[],
+): string | null {
+  const normalized = normalizeDomain(hostOrUrl);
+  if (!normalized.ok) {
+    return null;
+  }
+
+  return blockedDomains.find((blocked) => matchesBlockedDomain(normalized.domain, blocked)) ?? null;
+}
+
+/**
  * Checks whether a raw URL or hostname matches any domain in the blocked list.
  */
 export function isDomainBlocked(hostOrUrl: string, blockedDomains: readonly string[]): boolean {
-  const normalized = normalizeDomain(hostOrUrl);
-  if (!normalized.ok) {
-    return false;
-  }
-
-  return blockedDomains.some((blocked) => matchesBlockedDomain(normalized.domain, blocked));
+  return findMatchingBlockedDomain(hostOrUrl, blockedDomains) !== null;
 }
