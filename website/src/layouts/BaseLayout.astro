@@ -52,7 +52,6 @@ const { title, description } = Astro.props;
         <nav class="hidden items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300 md:flex">
           <a href="index.html#how-it-works" class="hover:text-ink dark:hover:text-white">How it works</a>
           <a href="index.html#features" class="hover:text-ink dark:hover:text-white">Features</a>
-          <a href="index.html#install" class="hover:text-ink dark:hover:text-white">Install</a>
           <a href="index.html#faq" class="hover:text-ink dark:hover:text-white">FAQ</a>
           <a href="privacy.html" class="hover:text-ink dark:hover:text-white">Privacy</a>
         </nav>
@@ -94,11 +93,12 @@ const { title, description } = Astro.props;
           </button>
 
           <a
-            href="sidequest.zip"
-            download="sidequest.zip"
+            href="https://chromewebstore.google.com/detail/sidequest-stay-on-your-ma/bnmlopalbghmhleeoaminffjklephchl"
+            target="_blank"
+            rel="noreferrer"
             class="inline-flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-amber-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
           >
-            Download
+            Add to Chrome
           </a>
         </div>
       </div>
@@ -123,11 +123,14 @@ const { title, description } = Astro.props;
         <div class="flex flex-wrap items-center gap-5 font-medium">
           <a href="index.html#how-it-works" class="hover:text-ink dark:hover:text-white">How it works</a>
           <a href="index.html#features" class="hover:text-ink dark:hover:text-white">Features</a>
-          <a href="index.html#install" class="hover:text-ink dark:hover:text-white">Install</a>
           <a href="index.html#faq" class="hover:text-ink dark:hover:text-white">FAQ</a>
           <a href="privacy.html" class="hover:text-ink dark:hover:text-white">Privacy</a>
-          <a href="sidequest.zip" download="sidequest.zip" class="text-amber-700 hover:underline dark:text-amber-400">
-            Download zip
+          <a
+            href="sidequest.zip"
+            download="sidequest.zip"
+            class="text-xs font-normal text-slate-500 underline-offset-4 hover:underline dark:text-slate-400"
+          >
+            manual install
           </a>
         </div>
       </div>

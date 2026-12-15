@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/sidequest-stay-on-your-ma/bnmlopalbghmhleeoaminffjklephchl"><strong>Chrome Web Store</strong></a> ·
   <a href="https://sidequest.algoakshay.com"><strong>Website</strong></a> ·
   <a href="https://sidequest.algoakshay.com/privacy.html"><strong>Privacy Policy</strong></a> ·
   <a href="docs/STORE_LISTING.md"><strong>Store Listing</strong></a>
@@ -91,8 +92,12 @@ npm run build        # Production static build in website/dist
 
 ---
 
-## Loading Unpacked in Chrome
+## Install
 
-1. Download from **[https://sidequest.algoakshay.com](https://sidequest.algoakshay.com)** (or run `npm run build`).
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `.output/chrome-mv3` (or the extracted folder).
+Install directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/sidequest-stay-on-your-ma/bnmlopalbghmhleeoaminffjklephchl)** or visit **[https://sidequest.algoakshay.com](https://sidequest.algoakshay.com)**.
+
+### Loading Unpacked Locally (Development)
+
+1. Run `npm run build`.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `.output/chrome-mv3`.
 3. _(Optional)_ Open **Details** and enable **Allow in Incognito** to block listed sites there without a prompt (no incognito history is saved).
